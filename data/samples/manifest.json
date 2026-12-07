@@ -1,0 +1,451 @@
+{
+  "schema_version": "terrawatch-samples-manifest-v1",
+  "source": "LEVIR-MCI held-out strict Test split (curated 8-case showcase)",
+  "num_samples": 8,
+  "samples": [
+    {
+      "id": "test_accepted_building__levir_mci_test_test_000032",
+      "folder": "test_accepted_building__levir_mci_test_test_000032",
+      "pair_id": "levir_mci/test/test_000032",
+      "pair_file": "test_000032.png",
+      "category": "test_accepted_building",
+      "stratum": "building_only",
+      "tag": "Accept + Defer",
+      "title": "Building in Woods (Accepted + Out-of-Ontology Defer)",
+      "generated_caption": "some buildings appear in the woods",
+      "verified_description": "some buildings appear in the woods",
+      "outcomes": [
+        "accept",
+        "defer"
+      ],
+      "num_claims": 2,
+      "review_required": true,
+      "files": {
+        "crops/claim_0_crop_T1.png": {
+          "bytes": 16176,
+          "sha256": "73cf1e2babb95f60c8b74cd73f44f1f6a377e6f540e8a1ec7800b3ae09406012"
+        },
+        "crops/claim_0_crop_T2.png": {
+          "bytes": 17829,
+          "sha256": "2252906062281f0db88079b099746a62e781c19057bf00774d4de619b7dc33de"
+        },
+        "crops/claim_1_crop_T1.png": {
+          "bytes": 16176,
+          "sha256": "73cf1e2babb95f60c8b74cd73f44f1f6a377e6f540e8a1ec7800b3ae09406012"
+        },
+        "crops/claim_1_crop_T2.png": {
+          "bytes": 17829,
+          "sha256": "2252906062281f0db88079b099746a62e781c19057bf00774d4de619b7dc33de"
+        },
+        "detector_response.mask.png": {
+          "bytes": 528,
+          "sha256": "fde712378ccee4a38a00b009bed595e761b22291e6943ee7f9977b23290e1924"
+        },
+        "mask_overlay.png": {
+          "bytes": 147477,
+          "sha256": "e34aad45f6a1cb0618e7a2f158d78b1c36ed078cede898fc07e3a15cac0389d2"
+        },
+        "report.json": {
+          "bytes": 10211,
+          "sha256": "2398114e2df82fa3207cc31d1b6b4204a80c19548878682e8f9d9182418d8908"
+        },
+        "review_inputs.json": {
+          "bytes": 128,
+          "sha256": "d893ed6fa7750d48cd3008210bd1ecccacf725b6343f99255ec7038488d4e233"
+        },
+        "T1.png": {
+          "bytes": 163544,
+          "sha256": "09cc18b213dc8d838bc23bad0d88a5db012331356bca475c6f9888a501288a92"
+        },
+        "T2.png": {
+          "bytes": 166470,
+          "sha256": "6ac5fa38ef118258d5e6cc94fc44c739505621791945ff5af7cbb75b13aaaff6"
+        }
+      }
+    },
+    {
+      "id": "test_accepted_road__levir_mci_test_test_000789",
+      "folder": "test_accepted_road__levir_mci_test_test_000789",
+      "pair_id": "levir_mci/test/test_000789",
+      "pair_file": "test_000789.png",
+      "category": "test_accepted_road",
+      "stratum": "road_only",
+      "tag": "Accept Road",
+      "title": "Road Construction on Bareland",
+      "generated_caption": "a road appears in the bareland",
+      "verified_description": "a road appears in the bareland",
+      "outcomes": [
+        "accept"
+      ],
+      "num_claims": 1,
+      "review_required": false,
+      "files": {
+        "crops/claim_0_crop_T1.png": {
+          "bytes": 90475,
+          "sha256": "c189e8124aeb43f2d961cd612beb5404482eeb260556b52ef8043718b648dfde"
+        },
+        "crops/claim_0_crop_T2.png": {
+          "bytes": 87074,
+          "sha256": "c4cc2dff0ca64a52d8fafc188beec22a80daef78d42e3fbf8dc2052fd2c9d863"
+        },
+        "detector_response.mask.png": {
+          "bytes": 918,
+          "sha256": "9b5ece0a4da8cb230d8bab68e4c97e486eed9ef6477e8eba35a8cec8d79e3f28"
+        },
+        "mask_overlay.png": {
+          "bytes": 89368,
+          "sha256": "62e2b9212035dc20f8b72466d1308fadd016961e7301ffd3ed141d3322b02c2f"
+        },
+        "report.json": {
+          "bytes": 5540,
+          "sha256": "a6a914de28b39bc5dc71adc29985a8e38301436d8ed570c628029e7177b1174a"
+        },
+        "review_inputs.json": {
+          "bytes": 128,
+          "sha256": "d893ed6fa7750d48cd3008210bd1ecccacf725b6343f99255ec7038488d4e233"
+        },
+        "T1.png": {
+          "bytes": 129630,
+          "sha256": "31f138c18bf13aa3f47b9fa72525a1cedaa3e6ed134c2fd3fa5622f61e26b7e0"
+        },
+        "T2.png": {
+          "bytes": 128537,
+          "sha256": "ca6a54ffa791e26e27b7ae2f7b84405204c954541a0d9921a076b1064de98c98"
+        }
+      }
+    },
+    {
+      "id": "test_rejected_hallucination__levir_mci_test_test_000175",
+      "folder": "test_rejected_hallucination__levir_mci_test_test_000175",
+      "pair_id": "levir_mci/test/test_000175",
+      "pair_file": "test_000175.png",
+      "category": "test_rejected_hallucination",
+      "stratum": "building_only",
+      "tag": "Caught Hallucination",
+      "title": "Missed-Change Hallucination Rejected by Mask",
+      "generated_caption": "the scene is the same as before",
+      "verified_description": "The image pair requires review before a change description can be confirmed.",
+      "outcomes": [
+        "reject"
+      ],
+      "num_claims": 1,
+      "review_required": true,
+      "files": {
+        "crops/claim_0_crop_T1.png": {
+          "bytes": 5328,
+          "sha256": "61f821283c3de5bace5091525e7d1a8446eeef3bbe5f0b81e7d1d3dbc56db94a"
+        },
+        "crops/claim_0_crop_T2.png": {
+          "bytes": 6266,
+          "sha256": "1ff113c1aad38a781dbd9c83582f9413fc4e4b962c208e1a8aa381849f969334"
+        },
+        "detector_response.mask.png": {
+          "bytes": 335,
+          "sha256": "68c8a6c16e696fb54952368a688c3dfe0fc69b9dd6010198948def163648ea01"
+        },
+        "mask_overlay.png": {
+          "bytes": 138013,
+          "sha256": "a50ef5eea0fb8d64c17b1d16f72dc34915420697d6a19b4883789f4287b51fc9"
+        },
+        "report.json": {
+          "bytes": 5677,
+          "sha256": "0393faee0b4f97e6cfd09ca52bd92ffa1e63ffa34081c019a1fb4bec1925a1f6"
+        },
+        "review_inputs.json": {
+          "bytes": 128,
+          "sha256": "d893ed6fa7750d48cd3008210bd1ecccacf725b6343f99255ec7038488d4e233"
+        },
+        "T1.png": {
+          "bytes": 141592,
+          "sha256": "76b28ff4139fee07a27a7a21b73949fd15481fe2bf88e1f71bd63b063aa285fb"
+        },
+        "T2.png": {
+          "bytes": 156618,
+          "sha256": "559d46a886c1d819139b9982f8772592c079f9a9a7008fe338e1642a4ae49965"
+        }
+      }
+    },
+    {
+      "id": "test_deferred_out_of_ontology__levir_mci_test_test_000381",
+      "folder": "test_deferred_out_of_ontology__levir_mci_test_test_000381",
+      "pair_id": "levir_mci/test/test_000381",
+      "pair_file": "test_000381.png",
+      "category": "test_deferred_out_of_ontology",
+      "stratum": "unchanged",
+      "tag": "Ontology Defer",
+      "title": "Villa Accepted, Woods Deterministically Deferred",
+      "generated_caption": "a villa is built in the woods",
+      "verified_description": "a villa is built in the woods",
+      "outcomes": [
+        "accept",
+        "defer"
+      ],
+      "num_claims": 2,
+      "review_required": true,
+      "files": {
+        "crops/claim_0_crop_T1.png": {
+          "bytes": 4764,
+          "sha256": "90e161523e480fb24d44c8635f89e8251ebd4ac0340b7ac2e92238e37ba665b5"
+        },
+        "crops/claim_0_crop_T2.png": {
+          "bytes": 3792,
+          "sha256": "51ec26b512230bf365da8100cab8ee3f125bda71497439b3568c95648ff00a5b"
+        },
+        "crops/claim_1_crop_T1.png": {
+          "bytes": 4764,
+          "sha256": "90e161523e480fb24d44c8635f89e8251ebd4ac0340b7ac2e92238e37ba665b5"
+        },
+        "crops/claim_1_crop_T2.png": {
+          "bytes": 3792,
+          "sha256": "51ec26b512230bf365da8100cab8ee3f125bda71497439b3568c95648ff00a5b"
+        },
+        "detector_response.mask.png": {
+          "bytes": 279,
+          "sha256": "c660c278993a43e45be82aa1f0f675f83d7e8822144e3642beff23b16f241747"
+        },
+        "mask_overlay.png": {
+          "bytes": 131467,
+          "sha256": "db8e38a178db3dd339d167322a5df4ed3b632353a941f22c32472b300bf45be9"
+        },
+        "report.json": {
+          "bytes": 10151,
+          "sha256": "72a9a11b2cdca1ab3a81944eda0ffa5398a6fbf566caa063d5b1dd00297f2e97"
+        },
+        "review_inputs.json": {
+          "bytes": 128,
+          "sha256": "d893ed6fa7750d48cd3008210bd1ecccacf725b6343f99255ec7038488d4e233"
+        },
+        "T1.png": {
+          "bytes": 169055,
+          "sha256": "eeec41f05827053fe7be7a81f521820736a901c153c6374015b35929a62a56fe"
+        },
+        "T2.png": {
+          "bytes": 149089,
+          "sha256": "0c1852a199b29864a7efbaf979c78d95b3929b616eb4e6724706a237b2e56012"
+        }
+      }
+    },
+    {
+      "id": "test_deferred_exact_count__levir_mci_test_test_000389",
+      "folder": "test_deferred_exact_count__levir_mci_test_test_000389",
+      "pair_id": "levir_mci/test/test_000389",
+      "pair_file": "test_000389.png",
+      "category": "test_deferred_exact_count",
+      "stratum": "building_only",
+      "tag": "Exact-Count Defer",
+      "title": "Numeric Count (Two Houses) Safely Deferred",
+      "generated_caption": "two houses are built in the woods",
+      "verified_description": "The image pair requires review before a change description can be confirmed.",
+      "outcomes": [
+        "defer",
+        "defer"
+      ],
+      "num_claims": 2,
+      "review_required": true,
+      "files": {
+        "crops/claim_0_crop_T1.png": {
+          "bytes": 24494,
+          "sha256": "163763d0683332d5edae8bff61b77eb7a5e7b7408169ac50b3f591427e40c41c"
+        },
+        "crops/claim_0_crop_T2.png": {
+          "bytes": 22082,
+          "sha256": "f3eaf6b9323d71acebe9ee71985e8901dd373b29d5f47204a80f43714d5fb7e3"
+        },
+        "crops/claim_1_crop_T1.png": {
+          "bytes": 24494,
+          "sha256": "163763d0683332d5edae8bff61b77eb7a5e7b7408169ac50b3f591427e40c41c"
+        },
+        "crops/claim_1_crop_T2.png": {
+          "bytes": 22082,
+          "sha256": "f3eaf6b9323d71acebe9ee71985e8901dd373b29d5f47204a80f43714d5fb7e3"
+        },
+        "detector_response.mask.png": {
+          "bytes": 1038,
+          "sha256": "816b39c3792015caea54f04485c533389ace404a72b11744df579aa996818e6f"
+        },
+        "mask_overlay.png": {
+          "bytes": 143223,
+          "sha256": "5951260081ffb1d0fd6042f2c2fd56e00fc64e67d8fa99ce9cdd0a0ac133cb51"
+        },
+        "report.json": {
+          "bytes": 10529,
+          "sha256": "49ce2bb45ff90703b7a61bbd5078a3a4f13c17b86858ef7c396b2944af3eceec"
+        },
+        "review_inputs.json": {
+          "bytes": 128,
+          "sha256": "d893ed6fa7750d48cd3008210bd1ecccacf725b6343f99255ec7038488d4e233"
+        },
+        "T1.png": {
+          "bytes": 170515,
+          "sha256": "a809dbb275f821775a41244ed1f47b34e97fbefb60e95f80364b9618b8c0f244"
+        },
+        "T2.png": {
+          "bytes": 157759,
+          "sha256": "3e0c07453b011488acb3e26f49ee31ce209722fe22a5533718999b81c17dfb3e"
+        }
+      }
+    },
+    {
+      "id": "test_accepted_unchanged__levir_mci_test_test_000013",
+      "folder": "test_accepted_unchanged__levir_mci_test_test_000013",
+      "pair_id": "levir_mci/test/test_000013",
+      "pair_file": "test_000013.png",
+      "category": "test_accepted_unchanged",
+      "stratum": "unchanged",
+      "tag": "Unchanged",
+      "title": "Zero-Change Scene Cleanly Accepted",
+      "generated_caption": "the two scenes seem identical",
+      "verified_description": "the two scenes seem identical",
+      "outcomes": [
+        "accept"
+      ],
+      "num_claims": 1,
+      "review_required": false,
+      "files": {
+        "crops/claim_0_crop_T1.png": {
+          "bytes": 121120,
+          "sha256": "4da185009adc3a9af9307893994d67326897488be8892cb4b510cf637692e1b7"
+        },
+        "crops/claim_0_crop_T2.png": {
+          "bytes": 100072,
+          "sha256": "4ea1a969a110010537992c9af617ba9450b3847e7e71c78b9fd89950c389ca1a"
+        },
+        "detector_response.mask.png": {
+          "bytes": 141,
+          "sha256": "39962cd5bc9f4f0446341d3e6e0c6c37336ddeb2e026a17a3d06bb6cb3266daf"
+        },
+        "mask_overlay.png": {
+          "bytes": 98524,
+          "sha256": "d10f8493a9f141e6824125b69fd332a341e2f15ca1da2808342e6b780f70d946"
+        },
+        "report.json": {
+          "bytes": 5584,
+          "sha256": "d39e036dd4a0d779d9efcd17f2e76407b62a23a428f0abe1d828474c48285628"
+        },
+        "review_inputs.json": {
+          "bytes": 128,
+          "sha256": "d893ed6fa7750d48cd3008210bd1ecccacf725b6343f99255ec7038488d4e233"
+        },
+        "T1.png": {
+          "bytes": 141196,
+          "sha256": "69d46c64670735a4c4f77ba54b78f035eea56963be8033c2fc0e6f073c400db8"
+        },
+        "T2.png": {
+          "bytes": 129450,
+          "sha256": "7c01bd61e41eb955a540ee7e4950a8e878eebe0d9991c412fe502cdb029e4a99"
+        }
+      }
+    },
+    {
+      "id": "test_small_change_case__levir_mci_test_test_000050",
+      "folder": "test_small_change_case__levir_mci_test_test_000050",
+      "pair_id": "levir_mci/test/test_000050",
+      "pair_file": "test_000050.png",
+      "category": "test_small_change_case",
+      "stratum": "small_change",
+      "tag": "Small (<1%)",
+      "title": "Small Localized Corner Building Change",
+      "generated_caption": "a house appears in the top left corner of the scene",
+      "verified_description": "a house appears in the top left corner of the scene",
+      "outcomes": [
+        "accept"
+      ],
+      "num_claims": 1,
+      "review_required": false,
+      "files": {
+        "crops/claim_0_crop_T1.png": {
+          "bytes": 2413,
+          "sha256": "6e5182c3b3b59ae68e071313a701311e2d32d1a7ce4f9bb0aa59f21f8f8c8899"
+        },
+        "crops/claim_0_crop_T2.png": {
+          "bytes": 2755,
+          "sha256": "1ac0dfb3a2b8ad257a1340ef9648d8ad8fc55e2121684565d8efbae31e184335"
+        },
+        "detector_response.mask.png": {
+          "bytes": 299,
+          "sha256": "00a10fe08bacdba8abbb08df7def67325a75bd08dfa633b1fd9efdbb6260601d"
+        },
+        "mask_overlay.png": {
+          "bytes": 119610,
+          "sha256": "3b6fc8e2ecb57e022710c88913e02df08280f88db6e5838acd1db6722e5e30d9"
+        },
+        "report.json": {
+          "bytes": 5839,
+          "sha256": "df467a6797f12e45bad4e77be49d03b9ca7fd7ac14e827c6c9080e5c2c6bc1a1"
+        },
+        "review_inputs.json": {
+          "bytes": 128,
+          "sha256": "d893ed6fa7750d48cd3008210bd1ecccacf725b6343f99255ec7038488d4e233"
+        },
+        "T1.png": {
+          "bytes": 152689,
+          "sha256": "fac8850e1dab4c1806f4c6ffcf968afdbbaacfcf5a5a596668a997f00fa01f87"
+        },
+        "T2.png": {
+          "bytes": 141509,
+          "sha256": "cb9fa36a477252fc1959f72e61289c939ea799d5ad8cee89c281cd0e77b92bbf"
+        }
+      }
+    },
+    {
+      "id": "test_mixed_scene_case__levir_mci_test_test_000123",
+      "folder": "test_mixed_scene_case__levir_mci_test_test_000123",
+      "pair_id": "levir_mci/test/test_000123",
+      "pair_file": "test_000123.png",
+      "category": "test_mixed_scene_case",
+      "stratum": "mixed_both",
+      "tag": "Multi-Claim",
+      "title": "Compound Road + Houses Scene",
+      "generated_caption": "a road is built across the woods and some houses are built along the road",
+      "verified_description": "a road is built across the woods; some houses are built along the road",
+      "outcomes": [
+        "accept",
+        "accept"
+      ],
+      "num_claims": 2,
+      "review_required": false,
+      "files": {
+        "crops/claim_0_crop_T1.png": {
+          "bytes": 90809,
+          "sha256": "54c0f31cbc42f246bb41d9c9f9bbd46419bee344a65f1ee6c9856b36b55b1f28"
+        },
+        "crops/claim_0_crop_T2.png": {
+          "bytes": 85142,
+          "sha256": "7601a7569427966b96eeadd96b15e40245d5ff7708a82734b2dd945403f4e471"
+        },
+        "crops/claim_1_crop_T1.png": {
+          "bytes": 20508,
+          "sha256": "916a67fdd9bfe395eff59d485d9493ede55b69b22b9a461b70579a1c1134a9c2"
+        },
+        "crops/claim_1_crop_T2.png": {
+          "bytes": 19735,
+          "sha256": "e84e513e3c1481b24401da97e11ac16a928164d3f8395628d191715e705d519e"
+        },
+        "detector_response.mask.png": {
+          "bytes": 1627,
+          "sha256": "7cefa6f009876ac12ba2dcaf9977a1a90d31b91362d04fc8bd6ef894d1302e66"
+        },
+        "mask_overlay.png": {
+          "bytes": 137324,
+          "sha256": "6742396195b19ca6007c859a6306ac22abaf8884e51abb18c47a4cd5a33ae467"
+        },
+        "report.json": {
+          "bytes": 10333,
+          "sha256": "3f1e825adc50cf145ffd7155c81a84584c2ce0ba0cab338ee53ebb33336b596b"
+        },
+        "review_inputs.json": {
+          "bytes": 128,
+          "sha256": "d893ed6fa7750d48cd3008210bd1ecccacf725b6343f99255ec7038488d4e233"
+        },
+        "T1.png": {
+          "bytes": 161547,
+          "sha256": "a4a4f16d910c10946e4603a0cfec9568f5b0dd1d417a61f2de67e9dcc71f60f6"
+        },
+        "T2.png": {
+          "bytes": 159220,
+          "sha256": "599bf044df86ea5783f0a807a4b1915e1f259cbf420c059a2fd34424d7b67e8e"
+        }
+      }
+    }
+  ]
+}

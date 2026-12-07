@@ -1,0 +1,68 @@
+# Git & VCS
+.git/
+.gitignore
+.gitattributes
+.github/
+
+# Historical POC & Milestone artifacts (not required for production container)
+POC/milestone1/
+POC/milestone2/
+POC/milestone3/
+POC/milestone4/
+POC/milestone5/
+POC/milestone6/
+POC/
+
+# Research, presentations, reports & notebooks
+Research/
+presentation/
+reports/
+notebooks/
+docs/
+
+# Large datasets (keep bundled data/samples/ for instant zero-latency demo)
+data/raw/
+data/processed/
+!data/samples/
+!data/samples/**
+
+# Model weights & external caches (download at runtime or mount via volume)
+models/checkpoints/*
+!models/checkpoints/.gitkeep
+models/external/
+*.pt
+*.pth
+*.onnx
+*.bin
+*.h5
+*.ckpt
+*.safetensors
+
+# Runtime outputs & logs
+outputs/
+*.log
+*.sqlite3
+
+# Python caches, test artifacts & virtual environments
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+.venv-*/
+venv/
+env/
+.env
+.mypy_cache/
+.ruff_cache/
+
+# Editor & OS clutter
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+base

@@ -1,0 +1,109 @@
+# TerraWatch — Multi-Hardware Docker Compose Configuration
+# IIT Madras BS DSAI Lab (BSDA4001) — Group 7
+#
+# Usage:
+#   Default (CPU, works on Windows / macOS / Linux):
+#     docker compose --profile cpu up --build
+#
+#   NVIDIA GPU (CUDA 12.4 + Triton fused selective-scan kernel):
+#     docker compose --profile cuda up --build
+#
+#   Intel Arc GPU / Core Ultra NPU (OpenVINO / DRI passthrough on Linux / WSL2):
+#     docker compose --profile intel up --build
+#
+#   Enable automatic download of pretrained D03 + C06 checkpoints on first boot:
+#     TERRAWATCH_AUTO_DOWNLOAD=true docker compose --profile cpu up --build
+
+x-terrawatch-common: &terrawatch-common
+  ports:
+    - "${TERRAWATCH_PORT:-8000}:8000"
+  volumes:
+    - terrawatch_checkpoints:/app/models/checkpoints
+    - terrawatch_outputs:/app/outputs/logs
+  environment: &terrawatch-env
+    PORT: "8000"
+    TERRAWATCH_PORT: "8000"
+    TERRAWATCH_MODE: "${TERRAWATCH_MODE:-auto}"
+    TERRAWATCH_CHECKPOINTS_DIR: "/app/models/checkpoints"
+    TERRAWATCH_DB_PATH: "/app/outputs/logs/workbench_audit.sqlite3"
+    TERRAWATCH_AUTO_DOWNLOAD: "${TERRAWATCH_AUTO_DOWNLOAD:-false}"
+    TERRAWATCH_ENABLE_VLM: "${TERRAWATCH_ENABLE_VLM:-false}"
+    GOOGLE_DRIVE_FOLDER_ID: "${GOOGLE_DRIVE_FOLDER_ID:-1cWti09TxGopsOrpT5X-jQEv6kpC7dQHZ}"
+    HF_TOKEN: "${HF_TOKEN:-}"
+  restart: unless-stopped
+  healthcheck:
+    test:
+      - CMD
+      - python
+      - -c
+      - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"
+    interval: 30s
+    timeout: 5s
+    retries: 3
+    start_period: 15s
+
+services:
+  # Universal CPU profile (default — runs on any x86_64 or ARM64 machine)
+  terrawatch-cpu:
+    <<: *terrawatch-common
+    profiles: ["cpu"]
+    image: terrawatch:cpu
+    container_name: terrawatch-cpu
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        TORCH_BACKEND: cpu
+    environment:
+      <<: *terrawatch-env
+      TERRAWATCH_DEVICE: "${TERRAWATCH_DEVICE:-auto}"
+
+  # NVIDIA CUDA profile (requires NVIDIA Container Toolkit)
+  terrawatch-cuda:
+    <<: *terrawatch-common
+    profiles: ["cuda"]
+    image: terrawatch:cuda
+    container_name: terrawatch-cuda
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        TORCH_BACKEND: cu124
+    environment:
+      <<: *terrawatch-env
+      TERRAWATCH_DEVICE: "${TERRAWATCH_DEVICE:-cuda}"
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # Intel Arc GPU / Core Ultra NPU profile (OpenVINO runtime + /dev/dri passthrough)
+  terrawatch-intel:
+    <<: *terrawatch-common
+    profiles: ["intel"]
+    image: terrawatch:intel
+    container_name: terrawatch-intel
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        TORCH_BACKEND: openvino
+    environment:
+      <<: *terrawatch-env
+      TERRAWATCH_DEVICE: "${TERRAWATCH_DEVICE:-openvino}"
+    devices:
+      - "/dev/dri:/dev/dri"
+    group_add:
+      - video
+      - render
+
+volumes:
+  terrawatch_checkpoints:
+    name: terrawatch_checkpoints
+  terrawatch_outputs:
+    name: terrawatch_outputs

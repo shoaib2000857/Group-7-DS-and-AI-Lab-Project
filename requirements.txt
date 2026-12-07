@@ -1,21 +1,47 @@
-# Core Data Science & ML
-numpy>=1.24.0
-pandas>=2.0.0
-scikit-learn>=1.3.0
-scipy>=1.10.0
+# TerraWatch Core Dependencies (API, Workbench UI, Verification, Reproducibility & Reporting)
+# Python 3.10+ recommended.
+#
+# Hardware-specific deep learning wheels (install separately if running live neural inference/training):
+#   NVIDIA CUDA (recommended for live D03 + C06 + Qwen3-VL):
+#     pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu126
+#     pip install triton transformers>=4.39.3 einops==0.6.1
+#   Apple Silicon (MPS):
+#     pip install torch torchvision transformers einops
+#   Intel Arc GPU / Intel NPU (XPU / OpenVINO):
+#     pip install openvino>=2024.4.0
+#     # Optional PyTorch XPU: pip install torch torchvision --index-url https://download.pytorch.org/whl/xpu
+#   CPU-only neural inference:
+#     pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#   Full component training/evaluation locks:
+#     see requirements-detector.txt, requirements-captioner.txt, requirements-referee.txt, requirements-data.txt
 
-# Visualization
-matplotlib>=3.7.0
-seaborn>=0.12.0
+# Web API & ASGI Server
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.30.0,<1.0.0
+pydantic>=2.7.0,<3.0.0
+python-multipart>=0.0.9,<1.0.0
+httpx>=0.27.0,<1.0.0
 
-# Configuration & Utilities
-pyyaml>=6.0
-python-dotenv>=1.0.0
-tqdm>=4.65.0
+# Scientific Computing, Computer Vision & ML Utilities
+numpy>=1.26.0,<3.0.0
+pillow>=10.3.0,<13.0.0
+opencv-python-headless>=4.10.0,<6.0.0
+scipy>=1.11.0,<2.0.0
+matplotlib>=3.8.0,<4.0.0
+scikit-learn>=1.4.0,<2.0.0
 
-# Notebooks
-jupyter>=1.0.0
-ipykernel>=6.25.0
+# Checkpoint Downloads, Configuration & Environment
+gdown>=5.2.0,<6.0.0
+requests>=2.31.0,<3.0.0
+pyyaml>=6.0.1,<7.0.0
+python-dotenv>=1.0.0,<2.0.0
 
-# Testing & Code Quality
-pytest>=7.4.0
+# Testing
+pytest>=8.0.0,<10.0.0
+
+# Report & Document Generation / Verification
+reportlab>=4.1.0,<6.0.0
+pypdf>=4.2.0,<7.0.0
+pymupdf>=1.24.0,<2.0.0
+markdown>=3.6.0,<4.0.0
+beautifulsoup4>=4.12.0,<5.0.0

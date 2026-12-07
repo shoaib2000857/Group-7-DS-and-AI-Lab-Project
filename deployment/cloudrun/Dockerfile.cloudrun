@@ -1,0 +1,80 @@
+# syntax=docker/dockerfile:1.7
+# TerraWatch — Ultra-Lean GCP Cloud Run Serverless Image
+# Optimized for GCP Cloud Run Free Tier:
+#   - Scale-to-zero (min-instances=0), <3s cold start, listens on $PORT (default 8080)
+#   - Pre-bundles data/samples/ (8 authentic held-out LEVIR-MCI Test traces) for zero-latency demo
+#   - Supports live neural inference by mounting checkpoints at TERRAWATCH_CHECKPOINTS_DIR
+#     (e.g., Cloud Storage FUSE volume at /mnt/checkpoints) with INSTALL_TORCH_CPU=true
+#
+# Build from repository root:
+#   docker build -f deployment/cloudrun/Dockerfile.cloudrun -t terrawatch-cloudrun .
+#   docker build -f deployment/cloudrun/Dockerfile.cloudrun --build-arg INSTALL_TORCH_CPU=true -t terrawatch-cloudrun-torch .
+
+FROM python:3.11-slim
+
+ARG INSTALL_TORCH_CPU=false
+
+LABEL org.opencontainers.image.title="TerraWatch Cloud Run" \
+      org.opencontainers.image.description="Serverless FastAPI + Geospatial Workbench for GCP Cloud Run free tier" \
+      org.opencontainers.image.authors="IIT Madras BS DSAI Lab Group 7" \
+      org.opencontainers.image.licenses="MIT"
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PORT=8080 \
+    TERRAWATCH_PORT=8080 \
+    TERRAWATCH_DEVICE=auto \
+    TERRAWATCH_MODE=auto \
+    TERRAWATCH_CHECKPOINTS_DIR=/mnt/checkpoints \
+    TERRAWATCH_DB_PATH=/tmp/terrawatch_audit.sqlite3 \
+    TERRAWATCH_AUTO_DOWNLOAD=false \
+    TERRAWATCH_ENABLE_VLM=false \
+    PYTHONPATH=/app
+
+WORKDIR /app
+
+# Minimal OS libs for OpenCV headless + Pillow (no build compilers or heavy GUI stacks)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        libgl1 \
+        libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1000 --shell /bin/sh terrawatch
+
+# Ultra-lean serving dependencies for fast (<3s) Cloud Run cold starts
+RUN pip install --upgrade pip \
+    && pip install \
+        "fastapi>=0.115,<1" \
+        "uvicorn[standard]>=0.30,<1" \
+        "python-multipart>=0.0.9" \
+        "pydantic>=2.7,<3" \
+        "numpy>=1.26,<3" \
+        "Pillow>=10.0,<13" \
+        "opencv-python-headless>=4.10,<6" \
+        "PyYAML>=6.0,<7" \
+        "requests>=2.31,<3" \
+        "gdown>=5.1,<6" \
+    && if [ "${INSTALL_TORCH_CPU}" = "true" ]; then \
+         pip install --index-url https://download.pytorch.org/whl/cpu \
+             torch torchvision einops; \
+       fi
+
+# Copy only production serving code, configs, checkpoint downloader, and bundled samples
+COPY --chown=terrawatch:terrawatch src/ /app/src/
+COPY --chown=terrawatch:terrawatch api/ /app/api/
+COPY --chown=terrawatch:terrawatch app/ /app/app/
+COPY --chown=terrawatch:terrawatch configs/ /app/configs/
+COPY --chown=terrawatch:terrawatch scripts/download_checkpoints.py /app/scripts/download_checkpoints.py
+COPY --chown=terrawatch:terrawatch data/samples/ /app/data/samples/
+
+RUN mkdir -p /mnt/checkpoints /app/outputs/logs \
+    && chown -R terrawatch:terrawatch /mnt/checkpoints /app/outputs
+
+USER terrawatch
+
+EXPOSE 8080
+
+# Single worker for deterministic memory footprint & immediate startup on Cloud Run
+CMD ["sh", "-c", "exec uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-8080} --workers 1 --no-access-log"]

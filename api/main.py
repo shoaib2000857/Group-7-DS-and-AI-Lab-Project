@@ -1,0 +1,1559 @@
+"""TerraWatch Production Deployment Backend (FastAPI / ASGI).
+
+Serves both the REST API and the Mission-Control Geospatial Workbench UI (`app/`).
+Launch with:
+    uvicorn api.main:app --host 0.0.0.0 --port 8000
+
+Supports automatic cross-hardware selection (CUDA + Triton, Apple MPS, Intel XPU /
+OpenVINO, CPU, and zero-dependency Evidence-Replay / Sample Mode) via
+`src.inference.hardware`. Zero hard-coded local paths.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import io
+import json
+import os
+import random
+import sqlite3
+import sys
+import threading
+import time
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import cv2
+import numpy as np
+from PIL import Image, ImageFilter
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from src.evidence.visual_inspector import VisualEvidenceInspector
+from src.inference.hardware import detect_hardware, select_runtime_mode
+from src.inference.verification_pipeline import (
+    candidate_box_and_components,
+    compute_contextual_bbox,
+    compute_disagreement_triggers,
+    mask_only_decision,
+)
+from src.models.claims import extract_claims, to_contract
+
+try:
+    from POC.milestone5.scripts.run_terrawatch_inference import route_mask_first_hybrid
+except Exception:
+    def route_mask_first_hybrid(
+        claim_dict: dict,
+        mask_only_dec: str,
+        mask_summary: dict,
+        triggers: List[str],
+        forced_reasons: List[str],
+        vlm_probs: Optional[Dict[str, float]] = None,
+        tau_accept: float = 0.60,
+        tau_reject: float = 0.75,
+    ) -> Dict[str, Any]:
+        """Val-locked Calibrated Mask-First Hybrid Verifier routing decision."""
+        obj = claim_dict["claim"]["object"]
+        act = claim_dict["claim"]["action"]
+        trigs = set(triggers)
+        forced = set(forced_reasons)
+        any_px = int(mask_summary.get("any_change_pixels", 0))
+        cls_px = int(mask_summary.get("class_change_pixels", 0))
+
+        if (
+            "T_out_of_mask_ontology" in trigs
+            or "T_exact_numeric_count" in trigs
+            or "exact_count_without_independent_instance_evidence" in forced
+            or "exact_numeric_count_unverified" in forced
+        ):
+            return {
+                "outcome": "defer",
+                "probabilities": {"accept": 0.50, "reject": 0.0, "defer": 0.50},
+                "vlm_triggered": False,
+                "route_reason": "deterministic_defer_ontology_or_exact_count",
+                "reason_codes": sorted(forced | (trigs & {"T_out_of_mask_ontology", "T_exact_numeric_count"})),
+            }
+
+        if mask_only_dec == "reject":
+            return {
+                "outcome": "reject",
+                "probabilities": {"accept": 0.05, "reject": 0.95, "defer": 0.0},
+                "vlm_triggered": False,
+                "route_reason": "mask_first_reject",
+                "reason_codes": ["mask_contradicts_claim"],
+            }
+
+        escalate_reason = None
+        if act == "removed":
+            escalate_reason = "vlm_escalate_direction_removed"
+        elif act == "no_change" and (any_px >= 10 or "T_hedged_claim" in trigs):
+            escalate_reason = "vlm_escalate_no_change_residual_or_hedged"
+        elif act == "added" and obj in ("road", "building") and cls_px < 200:
+            escalate_reason = "vlm_escalate_weak_mask_support"
+
+        if not escalate_reason:
+            conf = 0.94 if (act == "no_change" and any_px == 0) else min(0.96, 0.84 + 0.12 * min(cls_px / 2000.0, 1.0))
+            return {
+                "outcome": "accept",
+                "probabilities": {"accept": round(conf, 4), "reject": 0.0, "defer": round(1.0 - conf, 4)},
+                "vlm_triggered": False,
+                "route_reason": "mask_first_accept",
+                "reason_codes": [],
+            }
+
+        if vlm_probs is None:
+            return {
+                "outcome": "defer",
+                "probabilities": {"accept": 0.50, "reject": 0.0, "defer": 0.50},
+                "vlm_triggered": True,
+                "route_reason": f"{escalate_reason}->vlm_unavailable_safe_defer",
+                "reason_codes": [escalate_reason, "vlm_referee_disabled"],
+            }
+
+        p_a = float(vlm_probs.get("accept", 0.0))
+        p_r = float(vlm_probs.get("reject", 0.0))
+        p_d = float(vlm_probs.get("defer", max(0.0, 1.0 - p_a - p_r)))
+        if p_r >= tau_reject:
+            out = "reject"
+        elif p_a >= tau_accept:
+            out = "accept"
+        else:
+            out = "defer"
+        return {
+            "outcome": out,
+            "probabilities": {"accept": round(p_a, 4), "reject": round(p_r, 4), "defer": round(p_d, 4)},
+            "vlm_triggered": True,
+            "route_reason": f"{escalate_reason}->vlm_{out}",
+            "reason_codes": [escalate_reason],
+        }
+
+
+APP_DIR = REPO_ROOT / "app"
+GSD_METERS = 0.5
+PX_AREA_M2 = GSD_METERS * GSD_METERS  # 0.25 m^2 per pixel at 0.5m GSD
+SMALL_CHANGE_THRESHOLD_PX = 655       # 1.0% of 256x256 tile (~163.75 m^2)
+
+SHOWCASE_PAIRS: List[Dict[str, str]] = [
+    {
+        "file": "test_000032.png",
+        "pair_id": "levir_mci/test/test_000032",
+        "tag": "Accept + Defer",
+        "outcome_hint": "defer",
+        "title": "Building in Woods (Accepted + Out-of-Ontology Defer)",
+    },
+    {
+        "file": "test_000789.png",
+        "pair_id": "levir_mci/test/test_000789",
+        "tag": "Accept Road",
+        "outcome_hint": "accept",
+        "title": "Road Construction on Bareland",
+    },
+    {
+        "file": "test_000175.png",
+        "pair_id": "levir_mci/test/test_000175",
+        "tag": "Caught Hallucination",
+        "outcome_hint": "reject",
+        "title": "Missed-Change Hallucination Rejected by Mask",
+    },
+    {
+        "file": "test_000381.png",
+        "pair_id": "levir_mci/test/test_000381",
+        "tag": "Ontology Defer",
+        "outcome_hint": "defer",
+        "title": "Villa Accepted, 'Woods' Deterministically Deferred",
+    },
+    {
+        "file": "test_000389.png",
+        "pair_id": "levir_mci/test/test_000389",
+        "tag": "Exact-Count Defer",
+        "outcome_hint": "defer",
+        "title": "Numeric Count ('Two Houses') Safely Deferred",
+    },
+    {
+        "file": "test_000013.png",
+        "pair_id": "levir_mci/test/test_000013",
+        "tag": "Unchanged",
+        "outcome_hint": "accept",
+        "title": "Zero-Change Scene Cleanly Accepted",
+    },
+    {
+        "file": "test_000050.png",
+        "pair_id": "levir_mci/test/test_000050",
+        "tag": "Small (<1%)",
+        "outcome_hint": "accept",
+        "title": "Small Localized Corner Building Change",
+    },
+    {
+        "file": "test_000123.png",
+        "pair_id": "levir_mci/test/test_000123",
+        "tag": "Multi-Claim",
+        "outcome_hint": "accept",
+        "title": "Compound Road + Houses Scene",
+    },
+]
+
+PERTURBATIONS: List[Dict[str, str]] = [
+    {"id": "clean", "label": "Clean (No Perturbation)"},
+    {"id": "blur_r1.0", "label": "Optical Blur (r=1.0)"},
+    {"id": "blur_r2.0", "label": "Heavy Defocus Blur (r=2.0)"},
+    {"id": "downscale_0.5x", "label": "0.5x Spatial Downscale"},
+    {"id": "noise_sigma15", "label": "Sensor Noise (sigma=15)"},
+    {"id": "brightness_0.75x", "label": "T2 Darkening (0.75x)"},
+    {"id": "shift_4px", "label": "T2 Misregistration (4px Shift)"},
+    {"id": "cloud_haze_15pct", "label": "Localized Cloud Haze (15%)"},
+]
+
+OPERATIONAL_SCOPE: Dict[str, Any] = {
+    "gsd_meters": GSD_METERS,
+    "tile_size_px": 256,
+    "tile_footprint_m2": int(256 * 256 * PX_AREA_M2),
+    "in_scope_classes": ["building", "road", "no_change"],
+    "deferred_out_of_ontology": ["vegetation", "woods", "trees", "water", "bareland", "exact_numeric_counts"],
+    "small_change_advisory_px": SMALL_CHANGE_THRESHOLD_PX,
+    "small_change_advisory_m2": round(SMALL_CHANGE_THRESHOLD_PX * PX_AREA_M2, 2),
+    "summary": (
+        "Validated for 0.5m GSD overhead RGB road & building change monitoring "
+        "(LEVIR-MCI Test mIoU 75.93%, Hybrid proxy precision 93.94%, 62/62 consensus human groundedness). "
+        "Out-of-ontology classes and exact numeric counts deterministically defer to human analysts."
+    ),
+}
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def img_to_b64(arr: np.ndarray) -> str:
+    buf = io.BytesIO()
+    Image.fromarray(arr.astype(np.uint8)).save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def bytes_to_rgb256(raw: bytes) -> np.ndarray:
+    im = Image.open(io.BytesIO(raw)).convert("RGB")
+    if im.size != (256, 256):
+        im = im.resize((256, 256), Image.Resampling.BILINEAR)
+    return np.array(im, dtype=np.uint8)
+
+
+def b64_to_rgb256(data_url: str) -> np.ndarray:
+    if "," in data_url:
+        data_url = data_url.split(",", 1)[1]
+    raw = base64.b64decode(data_url)
+    return bytes_to_rgb256(raw)
+
+
+def apply_perturbation(t1: np.ndarray, t2: np.ndarray, mode: str) -> Tuple[np.ndarray, np.ndarray]:
+    if not mode or mode == "clean":
+        return t1.copy(), t2.copy()
+    rng = np.random.default_rng(2026)
+    a, b = t1.copy(), t2.copy()
+    if mode == "blur_r1.0":
+        a = np.array(Image.fromarray(a).filter(ImageFilter.GaussianBlur(radius=1.0)))
+        b = np.array(Image.fromarray(b).filter(ImageFilter.GaussianBlur(radius=1.0)))
+    elif mode == "blur_r2.0":
+        a = np.array(Image.fromarray(a).filter(ImageFilter.GaussianBlur(radius=2.0)))
+        b = np.array(Image.fromarray(b).filter(ImageFilter.GaussianBlur(radius=2.0)))
+    elif mode == "downscale_0.5x":
+        h, w = a.shape[:2]
+        a = np.array(
+            Image.fromarray(a)
+            .resize((w // 2, h // 2), Image.Resampling.BILINEAR)
+            .resize((w, h), Image.Resampling.BILINEAR)
+        )
+        b = np.array(
+            Image.fromarray(b)
+            .resize((w // 2, h // 2), Image.Resampling.BILINEAR)
+            .resize((w, h), Image.Resampling.BILINEAR)
+        )
+    elif mode == "noise_sigma15":
+        noise = rng.normal(0.0, 15.0, size=b.shape)
+        b = np.clip(b.astype(np.float32) + noise, 0, 255).astype(np.uint8)
+    elif mode == "brightness_0.75x":
+        b = np.clip(b.astype(np.float32) * 0.75, 0, 255).astype(np.uint8)
+    elif mode == "shift_4px":
+        shifted = np.zeros_like(b)
+        shifted[:, 4:] = b[:, :-4]
+        shifted[:, :4] = b[:, :1]
+        b = shifted
+    elif mode == "cloud_haze_15pct":
+        h, w = b.shape[:2]
+        yy, xx = np.mgrid[0:h, 0:w]
+        cy, cx = int(h * 0.42), int(w * 0.55)
+        dist2 = ((yy - cy) / (h * 0.24)) ** 2 + ((xx - cx) / (w * 0.28)) ** 2
+        alpha = np.clip(0.78 * np.exp(-0.5 * dist2), 0.0, 0.78)[:, :, None]
+        b = np.clip(b.astype(np.float32) * (1.0 - alpha) + 245.0 * alpha, 0, 255).astype(np.uint8)
+    return a, b
+
+
+def colorize_mask(mask: np.ndarray) -> np.ndarray:
+    """0=bg (dark slate), 1=road (sky cyan), 2=building (coral red)."""
+    out = np.zeros((mask.shape[0], mask.shape[1], 3), dtype=np.uint8)
+    out[:, :] = [13, 24, 34]
+    out[mask == 1] = [56, 189, 248]
+    out[mask == 2] = [248, 113, 113]
+    return out
+
+
+def make_transparent_overlay(mask: np.ndarray, bbox: Optional[List[int]] = None) -> np.ndarray:
+    """RGBA overlay layer containing only change mask + candidate box for live opacity blending."""
+    rgba = np.zeros((mask.shape[0], mask.shape[1], 4), dtype=np.uint8)
+    rgba[mask == 1] = [56, 189, 248, 210]
+    rgba[mask == 2] = [248, 113, 113, 220]
+    if bbox and len(bbox) == 4:
+        x0, y0, x1, y1 = [max(0, min(rgba.shape[1] - 1, int(v))) for v in bbox]
+        if x1 > x0 + 2 and y1 > y0 + 2:
+            lime = np.array([217, 237, 133, 255], dtype=np.uint8)
+            for t in range(2):
+                rgba[max(0, y0 + t), x0:x1] = lime
+                rgba[min(rgba.shape[0] - 1, y1 - t), x0:x1] = lime
+                rgba[y0:y1, max(0, x0 + t)] = lime
+                rgba[y0:y1, min(rgba.shape[1] - 1, x1 - t)] = lime
+    return rgba
+
+
+def blend_overlay(t2: np.ndarray, mask: np.ndarray, bbox: Optional[List[int]] = None) -> np.ndarray:
+    out = t2.astype(np.float32).copy()
+    road = mask == 1
+    bldg = mask == 2
+    out[road] = out[road] * 0.45 + np.array([56, 189, 248], dtype=np.float32) * 0.55
+    out[bldg] = out[bldg] * 0.42 + np.array([248, 113, 113], dtype=np.float32) * 0.58
+    res = np.clip(out, 0, 255).astype(np.uint8)
+    if bbox and len(bbox) == 4:
+        x0, y0, x1, y1 = [max(0, min(res.shape[1] - 1, int(v))) for v in bbox]
+        if x1 > x0 + 2 and y1 > y0 + 2:
+            lime = np.array([217, 237, 133], dtype=np.uint8)
+            for t in range(2):
+                res[max(0, y0 + t), x0:x1] = lime
+                res[min(res.shape[0] - 1, y1 - t), x0:x1] = lime
+                res[y0:y1, max(0, x0 + t)] = lime
+                res[y0:y1, min(res.shape[1] - 1, x1 - t)] = lime
+    return res
+
+
+def decode_mask_png(path: Path) -> np.ndarray:
+    """Decode either raw 0/1/2 class masks or LEVIR-MCI 0/128/255 label PNGs."""
+    arr = np.array(Image.open(path))
+    if arr.ndim == 3:
+        arr = arr[:, :, 0]
+    if arr.max() <= 2:
+        return arr.astype(np.uint8)
+    out = np.zeros_like(arr, dtype=np.uint8)
+    out[(arr >= 64) & (arr < 192)] = 1
+    out[arr >= 192] = 2
+    return out
+
+
+def compute_mask_metrics(pred: np.ndarray, gt: np.ndarray) -> Dict[str, Any]:
+    res: Dict[str, Any] = {}
+    ious: List[float] = []
+    for cls, name in [(1, "road_iou"), (2, "bldg_iou")]:
+        inter = int(((pred == cls) & (gt == cls)).sum())
+        union = int(((pred == cls) | (gt == cls)).sum())
+        if union > 0:
+            val = inter / union
+            res[name] = round(val * 100.0, 2)
+            ious.append(val)
+        else:
+            res[name] = None
+    res["change_miou"] = round((sum(ious) / len(ious)) * 100.0, 2) if ious else 100.0
+    p_bin = pred > 0
+    g_bin = gt > 0
+    tp = int((p_bin & g_bin).sum())
+    fp = int((p_bin & ~g_bin).sum())
+    fn = int((~p_bin & g_bin).sum())
+    res["binary_f1"] = round((2 * tp / max(1, 2 * tp + fp + fn)) * 100.0, 2) if (tp + fp + fn) > 0 else 100.0
+    res["gt_road_px"] = int((gt == 1).sum())
+    res["gt_bldg_px"] = int((gt == 2).sum())
+    return res
+
+
+class AuditStore:
+    """Append-only SQLite audit log preserving immutable model verdicts alongside analyst actions."""
+
+    def __init__(self, db_path: Path):
+        self.db_path = db_path
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS workbench_reviews ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "ts TEXT NOT NULL, "
+                "pair_id TEXT NOT NULL, "
+                "reviewer TEXT NOT NULL, "
+                "model_verdict TEXT NOT NULL, "
+                "human_action TEXT NOT NULL, "
+                "notes TEXT NOT NULL, "
+                "mode TEXT NOT NULL DEFAULT 'sample_replay', "
+                "perturbation TEXT NOT NULL DEFAULT 'clean')"
+            )
+
+    def add(
+        self,
+        pair_id: str,
+        reviewer: str,
+        model_verdict: str,
+        human_action: str,
+        notes: str = "",
+        mode: str = "sample_replay",
+        perturbation: str = "clean",
+    ) -> Dict[str, Any]:
+        reviewer_clean = reviewer.strip()[:120]
+        if not reviewer_clean:
+            raise ValueError("Reviewer name is required.")
+        ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        notes_clean = notes.strip()[:1000]
+        with closing(sqlite3.connect(self.db_path)) as conn, conn:
+            cur = conn.execute(
+                "INSERT INTO workbench_reviews(ts, pair_id, reviewer, model_verdict, human_action, notes, mode, perturbation) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (ts, pair_id.strip()[:160], reviewer_clean, model_verdict.strip()[:32], human_action.strip()[:64], notes_clean, mode[:48], perturbation[:48]),
+            )
+            rid = cur.lastrowid
+        return {
+            "id": rid,
+            "ts": ts,
+            "pair_id": pair_id.strip(),
+            "reviewer": reviewer_clean,
+            "model_verdict": model_verdict.strip(),
+            "human_action": human_action.strip(),
+            "notes": notes_clean,
+            "mode": mode,
+            "perturbation": perturbation,
+        }
+
+    def recent(self, limit: int = 50) -> List[Dict[str, Any]]:
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            rows = conn.execute(
+                "SELECT id, ts, pair_id, reviewer, model_verdict, human_action, notes, mode, perturbation "
+                "FROM workbench_reviews ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [
+            {
+                "id": r[0],
+                "ts": r[1],
+                "pair_id": r[2],
+                "reviewer": r[3],
+                "model_verdict": r[4],
+                "human_action": r[5],
+                "notes": r[6],
+                "mode": r[7],
+                "perturbation": r[8],
+            }
+            for r in rows
+        ]
+
+    def count(self) -> int:
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            row = conn.execute("SELECT COUNT(*) FROM workbench_reviews").fetchone()
+        return int(row[0]) if row else 0
+
+
+class TerraWatchService:
+    """Unified inference & replay orchestrator backing all FastAPI endpoints."""
+
+    def __init__(self) -> None:
+        self.started_at = time.time()
+        self.lock = threading.Lock()
+        self.inspector = VisualEvidenceInspector(min_crop_size=24)
+
+        self.checkpoints_dir = Path(os.getenv("TERRAWATCH_CHECKPOINTS_DIR", str(REPO_ROOT / "models" / "checkpoints")))
+        self.runtime = select_runtime_mode(checkpoints_dir=self.checkpoints_dir)
+        self.mode: str = self.runtime["mode"]
+        self.hardware: Dict[str, Any] = self.runtime["hardware"]
+
+        self.registry_path, self.registry = self._load_registry()
+        self.checkpoint_shas = self._extract_registry_shas()
+
+        self.samples_dir, self.sample_index, self.sample_list = self._discover_samples()
+
+        db_path = Path(os.getenv("TERRAWATCH_DB_PATH", str(REPO_ROOT / "outputs" / "logs" / "workbench_audit.sqlite3")))
+        self.audit = AuditStore(db_path)
+
+        # Optional full LEVIR-MCI dataset mount (zero hard-coded paths)
+        levir_env = os.getenv("TERRAWATCH_LEVIR_ROOT", "").strip()
+        self.levir_root = Path(levir_env) if levir_env else None
+        self.levir_test_files: List[str] = []
+        self.levir_gt_captions: Dict[str, List[str]] = {}
+        if self.levir_root and (self.levir_root / "images" / "test" / "A").is_dir():
+            self.levir_test_files = sorted(p.name for p in (self.levir_root / "images" / "test" / "A").glob("*.png"))
+            cap_json = self.levir_root / "LevirCCcaptions.json"
+            if cap_json.is_file():
+                try:
+                    raw_caps = json.loads(cap_json.read_text(encoding="utf-8"))
+                    for item in raw_caps.get("images", []):
+                        if item.get("split") == "test":
+                            self.levir_gt_captions[item["filename"]] = [s["raw"].strip() for s in item.get("sentences", [])]
+                except Exception:
+                    pass
+
+        # Optional live PyTorch models (loaded lazily or if checkpoints + sources exist)
+        self.det_model = None
+        self.cap_models = None
+        self.cap_proc = None
+        self.vocab: Dict[str, int] = {}
+        self.inv_vocab: Dict[int, str] = {}
+        self.skip_toks: set = set()
+        self.live_kernel_mode: str = self.hardware.get("kernel_mode", "opencv_hybrid_replay")
+        self.loaded_models: List[str] = []
+        self._try_load_live_models()
+
+    def _load_registry(self) -> Tuple[Optional[Path], Dict[str, Any]]:
+        for cand in [
+            REPO_ROOT / "configs" / "model_registry.json",
+            REPO_ROOT / "POC" / "milestone5" / "configs" / "model_registry.json",
+        ]:
+            if cand.is_file():
+                try:
+                    return cand, json.loads(cand.read_text(encoding="utf-8"))
+                except Exception:
+                    continue
+        return None, {}
+
+    def _extract_registry_shas(self) -> Dict[str, str]:
+        ckpts = self.registry.get("checkpoints", {})
+        det_sha = ckpts.get("D03_bit_lr3e4", {}).get("sha256", "05345df154b4")
+        cap_sha = ckpts.get("C06_rscama_frozen_clip", {}).get("sha256", "c5b80d6bf6b6")
+        return {
+            "D03_bit_lr3e4": det_sha,
+            "C06_rscama_frozen_clip": cap_sha,
+            "det_sha12": det_sha[:12],
+            "cap_sha12": cap_sha[:12],
+        }
+
+    def _discover_samples(self) -> Tuple[Optional[Path], Dict[str, Path], List[Dict[str, Any]]]:
+        candidates: List[Path] = []
+        env_dir = os.getenv("TERRAWATCH_SAMPLES_DIR", "").strip()
+        if env_dir:
+            candidates.append(Path(env_dir))
+        candidates.append(REPO_ROOT / "data" / "samples")
+        candidates.append(REPO_ROOT / "POC" / "milestone5" / "evidence" / "test_captioner_and_verifier" / "test_e2e_traces")
+
+        chosen: Optional[Path] = None
+        for c in candidates:
+            if c.is_dir() and any((child / "report.json").is_file() for child in c.iterdir() if child.is_dir()):
+                chosen = c
+                break
+
+        index: Dict[str, Path] = {}
+        samples: List[Dict[str, Any]] = []
+        if chosen is None:
+            return None, index, samples
+
+        for child in sorted(chosen.iterdir()):
+            rep_file = child / "report.json"
+            if not child.is_dir() or not rep_file.is_file():
+                continue
+            try:
+                rep = json.loads(rep_file.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            pair_id = str(rep.get("pair_id", child.name))
+            stem = pair_id.split("/")[-1]
+            fname = f"{stem}.png" if not stem.endswith(".png") else stem
+            for key in {pair_id, stem, fname, child.name}:
+                index[key] = child
+            samples.append(
+                {
+                    "pair_id": pair_id,
+                    "file": fname,
+                    "folder": child.name,
+                    "category": rep.get("trace_category", ""),
+                    "caption": rep.get("generated_caption", ""),
+                }
+            )
+        return chosen, index, samples
+
+    def _try_load_live_models(self) -> None:
+        if self.mode not in {"live_neural", "detector_only_hybrid"}:
+            return
+        try:
+            import torch  # type: ignore
+
+            torch_dev = self.hardware.get("torch_device") or "cpu"
+            det_path = self.runtime.get("detector_ckpt")
+            bit_src = os.getenv("TERRAWATCH_BIT_SRC", "").strip() or None
+
+            if det_path and Path(det_path).is_file():
+                from src.models.detector_architectures import build_model
+
+                self.det_model, _, _, _ = build_model("bit_resnet18", torch_dev, bit_src, None)
+                state = torch.load(det_path, map_location="cpu", weights_only=False)
+                self.det_model.load_state_dict(state["model"], strict=True)
+                self.det_model.to(torch_dev).eval()
+                self.loaded_models.append("D03_bit_lr3e4")
+                self.checkpoint_shas["D03_bit_lr3e4"] = sha256_file(Path(det_path))
+                self.checkpoint_shas["det_sha12"] = self.checkpoint_shas["D03_bit_lr3e4"][:12]
+
+            cap_path = self.runtime.get("captioner_ckpt")
+            rscama_src = os.getenv("TERRAWATCH_RSCAMA_SRC", "").strip()
+            if cap_path and Path(cap_path).is_file() and rscama_src and Path(rscama_src).is_dir():
+                from scripts.train_captioner_full import build_rscama_components
+
+                c_state = torch.load(cap_path, map_location="cpu", weights_only=False)
+                self.vocab = c_state["vocab"]
+                self.inv_vocab = {int(v): w for w, v in self.vocab.items()}
+                self.skip_toks = {self.vocab[w] for w in ("<START>", "<END>", "<NULL>") if w in self.vocab}
+                self.cap_models, self.cap_proc, km = build_rscama_components(Path(rscama_src), self.vocab, torch_dev)
+                for m, k in zip(self.cap_models, ["encoder_dict", "encoder_trans_dict", "decoder_dict"]):
+                    m.load_state_dict(c_state[k], strict=True)
+                    m.to(torch_dev).eval()
+                self.live_kernel_mode = km
+                self.loaded_models.append("C06_rscama_frozen_clip")
+                self.checkpoint_shas["C06_rscama_frozen_clip"] = sha256_file(Path(cap_path))
+                self.checkpoint_shas["cap_sha12"] = self.checkpoint_shas["C06_rscama_frozen_clip"][:12]
+        except Exception as exc:
+            self.hardware.setdefault("notes", []).append(f"Live neural init skipped ({exc}); using Sample-Replay mode.")
+            self.det_model = None
+            self.cap_models = None
+            self.mode = "sample_replay"
+
+        if self.det_model is None and self.mode != "sample_replay":
+            self.mode = "sample_replay"
+
+    def _inspect_witness_enriched(
+        self,
+        c1: np.ndarray,
+        c2: np.ndarray,
+        claimed_object: str,
+        claimed_action: str,
+    ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """Run Stage C VisualEvidenceInspector and extract physical witness metrics (PMR, Delta-Lab, rectilinearity)."""
+        raw = self.inspector.inspect_crop_pair(
+            c1,
+            c2,
+            claimed_object=claimed_object or "building",
+            claimed_action=claimed_action or "added",
+        )
+        h, w = c1.shape[:2]
+        if h >= self.inspector.min_crop_size and w >= self.inspector.min_crop_size:
+            norm_t1, norm_t2, _lum = self.inspector.normalize_illumination_meanshift(c1, c2)
+            _mean_b, _max_b, pmr = self.inspector.compute_localized_block_metrics(norm_t1, norm_t2)
+            _e2, ortho2, _ = self.inspector.compute_edge_density(norm_t2)
+            lab1 = cv2.cvtColor(norm_t1, cv2.COLOR_RGB2LAB).astype(np.float32)
+            lab2 = cv2.cvtColor(norm_t2, cv2.COLOR_RGB2LAB).astype(np.float32)
+            lab_delta = float(np.mean(np.linalg.norm(lab2 - lab1, axis=2)))
+        else:
+            pmr = 0.0
+            ortho2 = 0.0
+            lab_delta = 0.0
+
+        enriched = {
+            "visible_change": raw.get("visible_change"),
+            "confidence": round(float(raw.get("confidence", 0.0) or 0.0), 3),
+            "state_transition": raw.get("state_transition", "no_physical_change"),
+            "observations": raw.get("observations", ""),
+            "pmr": round(float(pmr), 2),
+            "lab_delta": round(float(lab_delta), 2),
+            "rectilinearity": round(float(ortho2), 3),
+            "ssim_score": round(float(raw.get("ssim_score", 0.0) or 0.0), 3),
+            "structural_edge_change": round(float(raw.get("structural_edge_change", 0.0) or 0.0), 4),
+            "crop_mean_diff": round(float(raw.get("crop_mean_diff", 0.0) or 0.0), 2),
+            "quality_flags": list(raw.get("quality_flags", [])),
+            "visibility_flags": list(raw.get("visibility_flags", [])),
+        }
+        return raw, enriched
+
+    def _estimate_opencv_change_mask(self, t1_rgb: np.ndarray, t2_rgb: np.ndarray) -> Tuple[np.ndarray, str]:
+        """Lightweight OpenCV bitemporal change detector fallback for custom uploads in Replay/CPU mode."""
+        norm_t1, norm_t2, _ = self.inspector.normalize_illumination_meanshift(t1_rgb, t2_rgb)
+        lab1 = cv2.cvtColor(norm_t1, cv2.COLOR_RGB2LAB).astype(np.float32)
+        lab2 = cv2.cvtColor(norm_t2, cv2.COLOR_RGB2LAB).astype(np.float32)
+        delta_e = np.linalg.norm(lab2 - lab1, axis=2)
+
+        g1 = cv2.cvtColor(norm_t1, cv2.COLOR_RGB2GRAY)
+        g2 = cv2.cvtColor(norm_t2, cv2.COLOR_RGB2GRAY)
+        e1 = cv2.magnitude(cv2.Sobel(g1, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(g1, cv2.CV_32F, 0, 1, ksize=3))
+        e2 = cv2.magnitude(cv2.Sobel(g2, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(g2, cv2.CV_32F, 0, 1, ksize=3))
+        edge_diff = np.abs(e2 - e1)
+
+        score = cv2.GaussianBlur(delta_e + 0.12 * edge_diff, (5, 5), 0)
+        mean_s, std_s = float(np.mean(score)), float(np.std(score))
+        thresh = max(28.0, mean_s + 2.0 * std_s)
+        binary = (score > thresh).astype(np.uint8)
+
+        k3 = np.ones((3, 3), np.uint8)
+        k5 = np.ones((5, 5), np.uint8)
+        binary = cv2.morphologyEx(binary, cv2.MORPH_OPEN, k3)
+        binary = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, k5)
+
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(binary, 8)
+        mask = np.zeros(t1_rgb.shape[:2], dtype=np.uint8)
+        for comp_id in range(1, n):
+            _x, _y, bw, bh, area = stats[comp_id]
+            if int(area) < 28:
+                continue
+            aspect = max(bw, bh) / max(1, min(bw, bh))
+            solidity = area / max(1.0, float(bw * bh))
+            if aspect >= 2.6 and solidity < 0.55:
+                mask[labels == comp_id] = 1  # elongated road-like corridor
+            else:
+                mask[labels == comp_id] = 2  # compact building-like footprint
+
+        road_px = int((mask == 1).sum())
+        bldg_px = int((mask == 2).sum())
+        if road_px + bldg_px < 50:
+            caption = "the two scenes seem identical"
+        elif bldg_px >= 50 and road_px >= 50:
+            caption = "a road and some buildings appear in the scene"
+        elif road_px >= 50:
+            caption = "a road appears in the scene"
+        else:
+            caption = "some buildings appear in the scene"
+        return mask, caption
+
+    def _build_advisories(
+        self,
+        changed_px: int,
+        perturbation: str,
+        active_mode: str,
+        claims_out: List[Dict[str, Any]],
+    ) -> List[Dict[str, str]]:
+        advisories: List[Dict[str, str]] = [
+            {
+                "code": "operational_scope",
+                "severity": "info",
+                "title": "0.5m Road & Building Operational Envelope",
+                "message": (
+                    "Validated for 0.5m GSD RGB road and building monitoring. "
+                    "Out-of-ontology classes (vegetation, water, bareland) and exact numeric counts "
+                    "deterministically defer for analyst verification."
+                ),
+            }
+        ]
+        if 0 < changed_px < SMALL_CHANGE_THRESHOLD_PX:
+            area_m2 = round(changed_px * PX_AREA_M2, 1)
+            advisories.append(
+                {
+                    "code": "small_change_footprint",
+                    "severity": "warning",
+                    "title": f"Small-Change Physical Footprint ({changed_px} px / {area_m2} m²)",
+                    "message": (
+                        f"Detected footprint is below the 1.0% tile threshold ({SMALL_CHANGE_THRESHOLD_PX} px / "
+                        f"163.8 m² at 0.5m GSD). Inspect Stage C zoomed T1/T2 crops closely before final sign-off."
+                    ),
+                }
+            )
+        if any("T_out_of_mask_ontology" in (c.get("triggers") or []) for c in claims_out):
+            advisories.append(
+                {
+                    "code": "ontology_guard_triggered",
+                    "severity": "warning",
+                    "title": "Out-of-Ontology Safety Deferral Active",
+                    "message": (
+                        "One or more claims reference non-mask land-cover concepts outside the binary road/building "
+                        "ontology and were deterministically deferred."
+                    ),
+                }
+            )
+        if perturbation and perturbation != "clean":
+            advisories.append(
+                {
+                    "code": "perturbation_active",
+                    "severity": "info",
+                    "title": f"Stress Perturbation Active: {perturbation}",
+                    "message": (
+                        "Input imagery has been perturbed live with the Milestone 5 stress transform; "
+                        "Stage C witness and Stage D hybrid routing reflect the perturbed observation."
+                    ),
+                }
+            )
+        if active_mode == "opencv_fallback_custom":
+            advisories.append(
+                {
+                    "code": "opencv_custom_fallback",
+                    "severity": "info",
+                    "title": "Lightweight OpenCV Change-Diff + Live M5 Hybrid Verifier",
+                    "message": (
+                        "Custom upload analyzed without neural checkpoints using illumination-normalized OpenCV "
+                        "change detection + live Stage C witness + live M5 Hybrid Verifier. Download D03 & C06 "
+                        "weights via `python scripts/download_checkpoints.py --selected-only` for full neural inference."
+                    ),
+                }
+            )
+        return advisories
+
+    def _run_stage_cd_and_assemble(
+        self,
+        t1_rgb: np.ndarray,
+        t2_rgb: np.ndarray,
+        pred_mask: np.ndarray,
+        caption: str,
+        pair_id: str,
+        perturbation: str,
+        active_mode: str,
+        det_ms: float,
+        cap_ms: float,
+        source_file: Optional[str] = None,
+        gt_payload: Optional[Dict[str, Any]] = None,
+        stored_vlm_probs_by_idx: Optional[Dict[int, Dict[str, float]]] = None,
+    ) -> Dict[str, Any]:
+        t_c0 = time.perf_counter()
+        parsed = [(c, to_contract(c)) for c in extract_claims(caption, pair_id=pair_id, run_id=active_mode)]
+        if not parsed:
+            fb = {
+                "pair_id": pair_id,
+                "claim_id": f"{pair_id}:c0",
+                "source_span": caption or "the two scenes seem identical",
+                "claim": {"object": "scene", "action": "no_change", "location": None, "quantity": None, "quantity_unit": None},
+                "parser": {"quantity_kind": None, "quantity_text": None, "hedged": False, "negated": True, "version": "fallback"},
+            }
+            parsed = [(fb, fb)]
+
+        claims_out: List[Dict[str, Any]] = []
+        first_box: Optional[List[int]] = None
+        stage_c_total = 0.0
+        stage_d_total = 0.0
+
+        for ci, (c_raw, contract) in enumerate(parsed):
+            tc_start = time.perf_counter()
+            bbox, localized, mask_summary = candidate_box_and_components(pred_mask, c_raw, min_component_px=16)
+            padded_bbox, _ = compute_contextual_bbox(bbox, t1_rgb.shape[:2], padding_fraction=0.25, min_size=32)
+            if first_box is None:
+                first_box = padded_bbox
+            x0, y0, x1, y1 = padded_bbox
+            c1 = t1_rgb[y0:y1, x0:x1].copy()
+            c2 = t2_rgb[y0:y1, x0:x1].copy()
+
+            wit_raw, wit_enriched = self._inspect_witness_enriched(
+                c1,
+                c2,
+                claimed_object=c_raw["claim"]["object"] or "building",
+                claimed_action=c_raw["claim"]["action"] or "added",
+            )
+            stage_c_total += (time.perf_counter() - tc_start) * 1000.0
+
+            td_start = time.perf_counter()
+            triggers = compute_disagreement_triggers(c_raw, localized, mask_summary, wit_raw, mask_alarm_px=50)
+            forced_reasons: List[str] = []
+            if wit_raw.get("visible_change") is None:
+                forced_reasons.append("insufficient_visual_evidence")
+            if c_raw.get("parser", {}).get("quantity_kind") == "exact":
+                forced_reasons.append("exact_count_without_independent_instance_evidence")
+            dec_mask = mask_only_decision(c_raw, localized, mask_summary, alarm_px=50)
+
+            vlm_probs = None
+            if stored_vlm_probs_by_idx and ci in stored_vlm_probs_by_idx and perturbation == "clean":
+                vlm_probs = stored_vlm_probs_by_idx[ci]
+
+            decision = route_mask_first_hybrid(
+                c_raw,
+                dec_mask,
+                mask_summary,
+                triggers,
+                forced_reasons,
+                vlm_probs=vlm_probs,
+            )
+            stage_d_total += (time.perf_counter() - td_start) * 1000.0
+
+            claims_out.append(
+                {
+                    "claim_id": f"{pair_id}:c{ci}",
+                    "source_span": contract["source_span"],
+                    "object": contract["claim"].get("object"),
+                    "action": contract["claim"].get("action"),
+                    "location": contract["claim"].get("location"),
+                    "quantity": contract["claim"].get("quantity"),
+                    "bbox": padded_bbox,
+                    "mask_only_decision": dec_mask,
+                    "decision": decision,
+                    "triggers": triggers,
+                    "mask_summary": mask_summary,
+                    "witness": wit_enriched,
+                    "crop_t1_b64": img_to_b64(c1),
+                    "crop_t2_b64": img_to_b64(c2),
+                }
+            )
+
+        hyb_ms = (time.perf_counter() - t_c0) * 1000.0
+        total_ms = det_ms + cap_ms + hyb_ms
+
+        road_px = int((pred_mask == 1).sum())
+        bldg_px = int((pred_mask == 2).sum())
+        changed_px = road_px + bldg_px
+        tot_px = max(1, int(pred_mask.size))
+
+        accepted_spans = list(dict.fromkeys(c["source_span"] for c in claims_out if c["decision"]["outcome"] == "accept"))
+        outcomes = [c["decision"]["outcome"] for c in claims_out]
+        if "reject" in outcomes:
+            overall = "reject"
+        elif "defer" in outcomes:
+            overall = "defer"
+        else:
+            overall = "accept"
+
+        advisories = self._build_advisories(changed_px, perturbation, active_mode, claims_out)
+
+        return {
+            "pair_id": pair_id,
+            "source_file": source_file,
+            "mode": active_mode,
+            "perturbation": perturbation,
+            "generated_caption": caption,
+            "verified_description": (
+                "; ".join(accepted_spans)
+                if accepted_spans
+                else "Human review required — no claim automatically confirmed."
+            ),
+            "overall_outcome": overall,
+            "telemetry": {
+                "device": self.hardware.get("selected_backend", "replay"),
+                "device_name": self.hardware.get("device_name", "Sample-Replay"),
+                "gpu": self.hardware.get("device_name", "Sample-Replay"),
+                "kernel_mode": self.live_kernel_mode,
+                "stage_a_ms": round(det_ms, 2),
+                "stage_b_ms": round(cap_ms, 2),
+                "stage_c_ms": round(stage_c_total, 2),
+                "stage_d_ms": round(stage_d_total, 2),
+                "det_ms": round(det_ms, 2),
+                "cap_ms": round(cap_ms, 2),
+                "hyb_ms": round(hyb_ms, 2),
+                "total_ms": round(total_ms, 2),
+                "road_px": road_px,
+                "bldg_px": bldg_px,
+                "changed_px": changed_px,
+                "changed_m2": round(changed_px * PX_AREA_M2, 2),
+                "changed_pct": round((changed_px / tot_px) * 100.0, 2),
+                "gsd_m": GSD_METERS,
+                "det_sha12": self.checkpoint_shas["det_sha12"],
+                "cap_sha12": self.checkpoint_shas["cap_sha12"],
+            },
+            "images": {
+                "t1_b64": img_to_b64(t1_rgb),
+                "t2_b64": img_to_b64(t2_rgb),
+                "mask_b64": img_to_b64(colorize_mask(pred_mask)),
+                "overlay_b64": img_to_b64(blend_overlay(t2_rgb, pred_mask, first_box)),
+                "overlay_rgba_b64": img_to_b64(make_transparent_overlay(pred_mask, first_box)),
+            },
+            "claims": claims_out,
+            "operational_advisories": advisories,
+            "ground_truth": gt_payload,
+        }
+
+    def _run_live_neural(self, t1_rgb: np.ndarray, t2_rgb: np.ndarray) -> Tuple[np.ndarray, str, float, float]:
+        import torch  # type: ignore
+
+        dev = self.hardware.get("torch_device") or "cpu"
+        with self.lock:
+            if dev == "cuda":
+                torch.cuda.synchronize()
+            t0 = time.perf_counter()
+            with torch.inference_mode():
+                x1 = torch.from_numpy(t1_rgb.transpose(2, 0, 1).copy()).float().unsqueeze(0).to(dev) / 127.5 - 1.0
+                x2 = torch.from_numpy(t2_rgb.transpose(2, 0, 1).copy()).float().unsqueeze(0).to(dev) / 127.5 - 1.0
+                pred_mask = self.det_model(x1, x2).argmax(dim=1)[0].cpu().numpy().astype(np.uint8)
+            if dev == "cuda":
+                torch.cuda.synchronize()
+            det_ms = (time.perf_counter() - t0) * 1000.0
+
+            if self.cap_models is not None and self.cap_proc is not None:
+                t1_s = time.perf_counter()
+                with torch.inference_mode():
+                    im1 = self.cap_proc(Image.fromarray(t1_rgb)).unsqueeze(0).to(dev)
+                    im2 = self.cap_proc(Image.fromarray(t2_rgb)).unsqueeze(0).to(dev)
+                    f1, f2 = self.cap_models[0](im1, im2)
+                    toks = self.cap_models[2].sample(self.cap_models[1](f1, f2), k=1)
+                    if hasattr(toks, "tolist"):
+                        toks = toks.tolist()
+                    while toks and isinstance(toks[0], list):
+                        toks = toks[0]
+                    caption = " ".join(self.inv_vocab[int(tk)] for tk in toks if int(tk) not in self.skip_toks).strip()
+                if dev == "cuda":
+                    torch.cuda.synchronize()
+                cap_ms = (time.perf_counter() - t1_s) * 1000.0
+            else:
+                cap_ms = 0.0
+                _, caption = self._estimate_opencv_change_mask(t1_rgb, t2_rgb)
+        return pred_mask, caption, det_ms, cap_ms
+
+    def analyze_sample_folder(self, folder: Path, perturbation: str = "clean") -> Dict[str, Any]:
+        rep = json.loads((folder / "report.json").read_text(encoding="utf-8"))
+        t1_clean = np.array(Image.open(folder / "T1.png").convert("RGB"), dtype=np.uint8)
+        t2_clean = np.array(Image.open(folder / "T2.png").convert("RGB"), dtype=np.uint8)
+        t1_rgb, t2_rgb = apply_perturbation(t1_clean, t2_clean, perturbation)
+
+        pair_id = str(rep.get("pair_id", folder.name))
+        stem = pair_id.split("/")[-1]
+        source_file = f"{stem}.png" if not stem.endswith(".png") else stem
+
+        # Check optional GT in bundle or mounted LEVIR root
+        gt_payload = None
+        gt_mask = None
+        gt_caps: List[str] = []
+        if (folder / "gt_mask.png").is_file():
+            gt_mask = decode_mask_png(folder / "gt_mask.png")
+        elif self.levir_root and (self.levir_root / "images" / "test" / "label" / source_file).is_file():
+            gt_mask = decode_mask_png(self.levir_root / "images" / "test" / "label" / source_file)
+            gt_caps = self.levir_gt_captions.get(source_file, [])
+
+        if self.det_model is not None and self.cap_models is not None:
+            pred_mask, caption, det_ms, cap_ms = self._run_live_neural(t1_rgb, t2_rgb)
+            active_mode = "live_neural"
+            stored_vlm = None
+        else:
+            t_a0 = time.perf_counter()
+            mask_path = folder / "detector_response.mask.png"
+            pred_mask = decode_mask_png(mask_path) if mask_path.is_file() else np.zeros(t1_rgb.shape[:2], dtype=np.uint8)
+            det_ms = (time.perf_counter() - t_a0) * 1000.0
+            caption = str(rep.get("generated_caption", "the two scenes seem identical"))
+            cap_ms = 0.25
+            active_mode = "sample_replay"
+            stored_vlm = {}
+            for idx, cl in enumerate(rep.get("claims", [])):
+                dq = cl.get("direct_qwen_decision")
+                if isinstance(dq, dict) and isinstance(dq.get("probabilities"), dict):
+                    stored_vlm[idx] = dq["probabilities"]
+
+        if gt_mask is not None:
+            gt_payload = {
+                "mask_b64": img_to_b64(colorize_mask(gt_mask)),
+                "overlay_b64": img_to_b64(blend_overlay(t2_clean, gt_mask)),
+                "metrics": compute_mask_metrics(pred_mask, gt_mask),
+                "reference_captions": gt_caps or rep.get("reference_captions", []),
+            }
+
+        return self._run_stage_cd_and_assemble(
+            t1_rgb=t1_rgb,
+            t2_rgb=t2_rgb,
+            pred_mask=pred_mask,
+            caption=caption,
+            pair_id=pair_id,
+            perturbation=perturbation,
+            active_mode=active_mode,
+            det_ms=det_ms,
+            cap_ms=cap_ms,
+            source_file=source_file,
+            gt_payload=gt_payload,
+            stored_vlm_probs_by_idx=stored_vlm,
+        )
+
+    def analyze_levir_file(self, filename: str, perturbation: str = "clean") -> Dict[str, Any]:
+        if self.levir_root is None:
+            raise FileNotFoundError(f"Pair not found in sample bundles and no LEVIR root mounted: {filename}")
+        p1 = self.levir_root / "images" / "test" / "A" / filename
+        p2 = self.levir_root / "images" / "test" / "B" / filename
+        if not p1.is_file() or not p2.is_file():
+            raise FileNotFoundError(f"Unknown test pair: {filename}")
+        t1_clean = np.array(Image.open(p1).convert("RGB"), dtype=np.uint8)
+        t2_clean = np.array(Image.open(p2).convert("RGB"), dtype=np.uint8)
+        gt_path = self.levir_root / "images" / "test" / "label" / filename
+        gt_mask = decode_mask_png(gt_path) if gt_path.is_file() else None
+        gt_caps = self.levir_gt_captions.get(filename, [])
+        return self.analyze_arrays(
+            t1_clean,
+            t2_clean,
+            pair_id=f"levir_mci/test/{Path(filename).stem}",
+            perturbation=perturbation,
+            source_file=filename,
+            gt_mask=gt_mask,
+            gt_captions=gt_caps,
+        )
+
+    def analyze_arrays(
+        self,
+        t1_clean: np.ndarray,
+        t2_clean: np.ndarray,
+        pair_id: str = "custom_upload",
+        perturbation: str = "clean",
+        caption_override: Optional[str] = None,
+        source_file: Optional[str] = None,
+        gt_mask: Optional[np.ndarray] = None,
+        gt_captions: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        t1_rgb, t2_rgb = apply_perturbation(t1_clean, t2_clean, perturbation)
+        if self.det_model is not None:
+            pred_mask, caption, det_ms, cap_ms = self._run_live_neural(t1_rgb, t2_rgb)
+            active_mode = "live_neural" if self.cap_models is not None else "detector_only_hybrid"
+        else:
+            t0 = time.perf_counter()
+            pred_mask, caption = self._estimate_opencv_change_mask(t1_rgb, t2_rgb)
+            det_ms = (time.perf_counter() - t0) * 1000.0
+            cap_ms = 0.35
+            active_mode = "opencv_fallback_custom"
+
+        if caption_override and caption_override.strip():
+            caption = caption_override.strip()
+
+        gt_payload = None
+        if gt_mask is not None:
+            gt_payload = {
+                "mask_b64": img_to_b64(colorize_mask(gt_mask)),
+                "overlay_b64": img_to_b64(blend_overlay(t2_clean, gt_mask)),
+                "metrics": compute_mask_metrics(pred_mask, gt_mask),
+                "reference_captions": gt_captions or [],
+            }
+
+        return self._run_stage_cd_and_assemble(
+            t1_rgb=t1_rgb,
+            t2_rgb=t2_rgb,
+            pred_mask=pred_mask,
+            caption=caption,
+            pair_id=pair_id,
+            perturbation=perturbation,
+            active_mode=active_mode,
+            det_ms=det_ms,
+            cap_ms=cap_ms,
+            source_file=source_file,
+            gt_payload=gt_payload,
+        )
+
+    def handle_analyze_request(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        pert = str(payload.get("perturbation") or "clean").strip()
+        valid_perts = {p["id"] for p in PERTURBATIONS}
+        if pert not in valid_perts:
+            pert = "clean"
+
+        if payload.get("t1_b64") and payload.get("t2_b64"):
+            t1 = b64_to_rgb256(str(payload["t1_b64"]))
+            t2 = b64_to_rgb256(str(payload["t2_b64"]))
+            return self.analyze_arrays(
+                t1,
+                t2,
+                pair_id=str(payload.get("pair_id") or "custom/uploaded_pair"),
+                perturbation=pert,
+                caption_override=payload.get("caption"),
+            )
+
+        if payload.get("random_sample") or payload.get("random_test"):
+            if self.levir_test_files and self.det_model is not None:
+                fname = random.choice(self.levir_test_files)
+                return self.analyze_levir_file(fname, perturbation=pert)
+            if self.sample_list:
+                chosen = random.choice(self.sample_list)
+                return self.analyze_sample_folder(self.sample_index[chosen["pair_id"]], perturbation=pert)
+            raise ValueError("No sample bundles available on server.")
+
+        lookup = str(payload.get("pair_id") or payload.get("pair_file") or "").strip()
+        if not lookup:
+            if self.sample_list:
+                lookup = SHOWCASE_PAIRS[0]["file"]
+            else:
+                raise ValueError("Provide pair_id, pair_file, random_sample=true, or t1_b64 + t2_b64.")
+
+        for candidate_key in [lookup, Path(lookup).name, Path(lookup).stem]:
+            if candidate_key in self.sample_index:
+                return self.analyze_sample_folder(self.sample_index[candidate_key], perturbation=pert)
+
+        if self.levir_root is not None:
+            fname = Path(lookup).name
+            if not fname.endswith(".png"):
+                fname += ".png"
+            return self.analyze_levir_file(fname, perturbation=pert)
+
+        raise FileNotFoundError(f"Unknown sample pair '{lookup}'. Available samples: {[s['file'] for s in self.sample_list]}")
+
+    def get_health(self) -> Dict[str, Any]:
+        return {
+            "status": "ok",
+            "mode": self.mode,
+            "hardware": self.hardware,
+        }
+
+    def get_status(self, framework_name: str) -> Dict[str, Any]:
+        return {
+            "status": "ok",
+            "mode": self.mode,
+            "framework": framework_name,
+            "hardware": self.hardware,
+            "loaded_models": self.loaded_models,
+            "checkpoint_shas": self.checkpoint_shas,
+            "checkpoints_present": self.runtime.get("checkpoints_present", {}),
+            "sample_count": len(self.sample_list),
+            "levir_test_count": len(self.levir_test_files),
+            "samples_source": str(self.samples_dir.relative_to(REPO_ROOT)) if (self.samples_dir and self.samples_dir.is_relative_to(REPO_ROOT)) else (str(self.samples_dir) if self.samples_dir else None),
+            "active_capabilities": self.runtime.get("capabilities", []),
+            "uptime_sec": round(time.time() - self.started_at, 2),
+            "audit_entry_count": self.audit.count(),
+            "reason": self.runtime.get("reason", ""),
+        }
+
+    def get_meta(self) -> Dict[str, Any]:
+        available_showcase = []
+        for s in SHOWCASE_PAIRS:
+            if s["file"] in self.sample_index or s["pair_id"] in self.sample_index or not self.sample_list:
+                available_showcase.append(s)
+        if not available_showcase and self.sample_list:
+            for s in self.sample_list[:8]:
+                available_showcase.append(
+                    {
+                        "file": s["file"],
+                        "pair_id": s["pair_id"],
+                        "tag": s.get("category", "Sample"),
+                        "outcome_hint": "accept",
+                        "title": s.get("caption", s["pair_id"]),
+                    }
+                )
+        return {
+            "mode": self.mode,
+            "hardware": self.hardware,
+            "gpu": self.hardware.get("device_name", "Sample-Replay"),
+            "kernel_mode": self.live_kernel_mode,
+            "checkpoint_shas": self.checkpoint_shas,
+            "det_sha12": self.checkpoint_shas["det_sha12"],
+            "cap_sha12": self.checkpoint_shas["cap_sha12"],
+            "sample_count": len(self.sample_list),
+            "test_pair_count": len(self.levir_test_files) or len(self.sample_list),
+            "showcase": available_showcase,
+            "perturbations": PERTURBATIONS,
+            "operational_scope": OPERATIONAL_SCOPE,
+        }
+
+    def get_export_bundle(self, framework_name: str) -> Dict[str, Any]:
+        return {
+            "exported_at_utc": datetime.now(timezone.utc).isoformat(),
+            "service": "TerraWatch Deployment Workbench",
+            "status": self.get_status(framework_name),
+            "operational_scope": OPERATIONAL_SCOPE,
+            "audit_entries": self.audit.recent(limit=500),
+        }
+
+
+def _build_openapi_spec() -> Dict[str, Any]:
+    return {
+        "openapi": "3.1.0",
+        "info": {
+            "title": "TerraWatch Satellite Change Analysis API",
+            "version": "1.0.0",
+            "description": (
+                "IIT Madras BS DSAI Lab (BSDA4001) Group 7 — Production REST API for "
+                "bitemporal change detection (D03 BIT-ResNet18), captioning (C06 RSCaMa), "
+                "Stage C OpenCV Visual Witness, and Stage D Calibrated Mask-First Hybrid Verification."
+            ),
+        },
+        "paths": {
+            "/health": {"get": {"summary": "Liveness & hardware health check"}},
+            "/status": {"get": {"summary": "Detailed runtime status, SHAs, hardware profile & capabilities"}},
+            "/api/meta": {"get": {"summary": "Workbench showcase pairs, perturbations & operational scope"}},
+            "/analyze": {"post": {"summary": "Run bitemporal analysis on showcase, random sample, or base64 T1/T2"}},
+            "/predict": {"post": {"summary": "REST inference endpoint accepting JSON or multipart/form-data (t1, t2)"}},
+            "/api/reviews": {"get": {"summary": "List recent human-in-the-loop analyst audit entries"}},
+            "/api/review": {"post": {"summary": "Append immutable analyst override / confirmation to SQLite audit log"}},
+            "/api/export": {"get": {"summary": "Export complete JSON provenance & audit bundle"}},
+        },
+    }
+
+
+FALLBACK_DOCS_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>TerraWatch API Reference</title>
+<style>
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background:#07111a; color:#e6f1f8; margin:0; padding:32px; }
+  .wrap { max-width:920px; margin:0 auto; }
+  h1 { color:#d9ed85; margin-bottom:6px; }
+  p { color:#94aec0; }
+  .ep { background:#0e1d2a; border:1px solid #1f394d; border-radius:10px; padding:14px 18px; margin:12px 0; }
+  .m { display:inline-block; font-weight:700; font-size:12px; padding:3px 9px; border-radius:6px; margin-right:8px; }
+  .get { background:#0e3a4a; color:#38bdf8; }
+  .post { background:#133d28; color:#4ade80; }
+  code { font-family:Consolas,monospace; color:#d9ed85; }
+  a { color:#38bdf8; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>TerraWatch REST API Documentation</h1>
+  <p>IIT Madras BS DSAI Lab (Group 7) · OpenAPI schema at <a href="/openapi.json">/openapi.json</a> · <a href="/">Back to Workbench UI</a></p>
+  <div class="ep"><span class="m get">GET</span><code>/health</code> — Liveness probe returning mode &amp; detected hardware profile.</div>
+  <div class="ep"><span class="m get">GET</span><code>/status</code> — Detailed runtime telemetry, loaded models, checkpoint SHA-256 digests, sample count, uptime.</div>
+  <div class="ep"><span class="m get">GET</span><code>/api/meta</code> — Curated showcase pairs, 8-condition stress perturbations, operational scope metadata.</div>
+  <div class="ep"><span class="m post">POST</span><code>/analyze</code> — JSON payload: <code>{pair_id | pair_file | random_sample | t1_b64+t2_b64, perturbation}</code>.</div>
+  <div class="ep"><span class="m post">POST</span><code>/predict</code> — REST alias to <code>/analyze</code> accepting either JSON or <code>multipart/form-data</code> (<code>t1</code>, <code>t2</code> files + optional <code>perturbation</code>).</div>
+  <div class="ep"><span class="m get">GET</span><code>/api/reviews</code> — Recent entries from the append-only SQLite analyst audit store.</div>
+  <div class="ep"><span class="m post">POST</span><code>/api/review</code> — Append analyst review: <code>{pair_id, reviewer, model_verdict, human_action, notes}</code>.</div>
+  <div class="ep"><span class="m get">GET</span><code>/api/export</code> — Download complete JSON provenance &amp; audit bundle.</div>
+</div>
+</body>
+</html>"""
+
+
+def create_app(service: Optional[TerraWatchService] = None):
+    """Create and configure the ASGI application (FastAPI primary, Starlette fallback)."""
+    svc = service or TerraWatchService()
+
+    try:
+        from fastapi import FastAPI, HTTPException, Request  # type: ignore
+        from fastapi.middleware.cors import CORSMiddleware  # type: ignore
+        from fastapi.responses import FileResponse, JSONResponse  # type: ignore
+        from fastapi.staticfiles import StaticFiles  # type: ignore
+
+        framework_name = "fastapi"
+        application = FastAPI(
+            title="TerraWatch Satellite Change Analysis API",
+            version="1.0.0",
+            description=(
+                "Production REST API & Geospatial Workbench for TerraWatch "
+                "(D03 BIT-ResNet18 + C06 RSCaMa + Stage C OpenCV Witness + Stage D Calibrated Mask-First Hybrid Verifier)."
+            ),
+        )
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=["*"],
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+        if APP_DIR.is_dir():
+            application.mount("/static", StaticFiles(directory=str(APP_DIR)), name="static")
+
+        @application.get("/", include_in_schema=False)
+        def serve_index():
+            idx = APP_DIR / "index.html"
+            if not idx.is_file():
+                raise HTTPException(status_code=404, detail="Workbench UI not found.")
+            return FileResponse(idx, media_type="text/html")
+
+        @application.get("/health")
+        def health():
+            return svc.get_health()
+
+        @application.get("/status")
+        def status():
+            return svc.get_status(framework_name)
+
+        @application.get("/api/meta")
+        def meta():
+            return svc.get_meta()
+
+        @application.post("/analyze")
+        @application.post("/api/analyze", include_in_schema=False)
+        async def analyze(request: Request):
+            try:
+                body = await request.json()
+                if not isinstance(body, dict):
+                    raise ValueError("Request body must be a JSON object.")
+                return svc.handle_analyze_request(body)
+            except FileNotFoundError as exc:
+                raise HTTPException(status_code=404, detail=str(exc))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=str(exc))
+
+        @application.post("/predict")
+        async def predict(request: Request):
+            ctype = (request.headers.get("content-type") or "").lower()
+            try:
+                if "multipart/form-data" in ctype:
+                    form = await request.form()
+                    f1 = form.get("t1")
+                    f2 = form.get("t2")
+                    pert = str(form.get("perturbation") or "clean")
+                    pair_id = str(form.get("pair_id") or "custom/multipart_upload")
+                    cap_override = form.get("caption")
+                    if f1 is not None and f2 is not None and hasattr(f1, "read") and hasattr(f2, "read"):
+                        t1 = bytes_to_rgb256(await f1.read())
+                        t2 = bytes_to_rgb256(await f2.read())
+                        return svc.analyze_arrays(
+                            t1,
+                            t2,
+                            pair_id=pair_id,
+                            perturbation=pert,
+                            caption_override=str(cap_override) if cap_override else None,
+                        )
+                    payload = {k: str(v) for k, v in form.items()}
+                    return svc.handle_analyze_request(payload)
+                body = await request.json()
+                if not isinstance(body, dict):
+                    raise ValueError("Request body must be a JSON object.")
+                return svc.handle_analyze_request(body)
+            except FileNotFoundError as exc:
+                raise HTTPException(status_code=404, detail=str(exc))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=str(exc))
+
+        @application.get("/api/reviews")
+        @application.get("/reviews", include_in_schema=False)
+        def list_reviews(limit: int = 50):
+            return svc.audit.recent(limit=max(1, min(limit, 500)))
+
+        @application.post("/api/review", status_code=201)
+        @application.post("/reviews", status_code=201, include_in_schema=False)
+        async def create_review(request: Request):
+            try:
+                data = await request.json()
+                if not isinstance(data, dict):
+                    raise ValueError("Expected JSON object.")
+                entry = svc.audit.add(
+                    pair_id=str(data.get("pair_id", "unknown")),
+                    reviewer=str(data.get("reviewer", "Analyst")),
+                    model_verdict=str(data.get("model_verdict", "unknown")),
+                    human_action=str(data.get("human_action", "confirm_model")),
+                    notes=str(data.get("notes", "")),
+                    mode=str(data.get("mode", svc.mode)),
+                    perturbation=str(data.get("perturbation", "clean")),
+                )
+                return JSONResponse(status_code=201, content=entry)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+
+        @application.get("/api/export")
+        def export_bundle():
+            return JSONResponse(
+                content=svc.get_export_bundle(framework_name),
+                headers={"Content-Disposition": 'attachment; filename="terrawatch_audit_bundle.json"'},
+            )
+
+        application.state.service = svc
+        return application
+
+    except ImportError:
+        from starlette.applications import Starlette  # type: ignore
+        from starlette.middleware.cors import CORSMiddleware  # type: ignore
+        from starlette.requests import Request  # type: ignore
+        from starlette.responses import FileResponse, HTMLResponse, JSONResponse  # type: ignore
+        from starlette.routing import Mount, Route  # type: ignore
+        from starlette.staticfiles import StaticFiles  # type: ignore
+
+        framework_name = "starlette-asgi"
+
+        async def serve_index(_request: Request):
+            idx = APP_DIR / "index.html"
+            if not idx.is_file():
+                return JSONResponse({"detail": "Workbench UI not found."}, status_code=404)
+            return FileResponse(idx, media_type="text/html")
+
+        async def health(_request: Request):
+            return JSONResponse(svc.get_health())
+
+        async def status(_request: Request):
+            return JSONResponse(svc.get_status(framework_name))
+
+        async def meta(_request: Request):
+            return JSONResponse(svc.get_meta())
+
+        async def openapi(_request: Request):
+            return JSONResponse(_build_openapi_spec())
+
+        async def docs(_request: Request):
+            return HTMLResponse(FALLBACK_DOCS_HTML)
+
+        async def analyze(request: Request):
+            try:
+                body = await request.json()
+                if not isinstance(body, dict):
+                    raise ValueError("Request body must be a JSON object.")
+                return JSONResponse(svc.handle_analyze_request(body))
+            except FileNotFoundError as exc:
+                return JSONResponse({"detail": str(exc)}, status_code=404)
+            except ValueError as exc:
+                return JSONResponse({"detail": str(exc)}, status_code=400)
+            except Exception as exc:
+                return JSONResponse({"detail": str(exc)}, status_code=500)
+
+        async def predict(request: Request):
+            ctype = (request.headers.get("content-type") or "").lower()
+            try:
+                if "multipart/form-data" in ctype:
+                    form = await request.form()
+                    f1 = form.get("t1")
+                    f2 = form.get("t2")
+                    pert = str(form.get("perturbation") or "clean")
+                    pair_id = str(form.get("pair_id") or "custom/multipart_upload")
+                    cap_override = form.get("caption")
+                    if f1 is not None and f2 is not None and hasattr(f1, "read") and hasattr(f2, "read"):
+                        t1 = bytes_to_rgb256(await f1.read())
+                        t2 = bytes_to_rgb256(await f2.read())
+                        return JSONResponse(
+                            svc.analyze_arrays(
+                                t1,
+                                t2,
+                                pair_id=pair_id,
+                                perturbation=pert,
+                                caption_override=str(cap_override) if cap_override else None,
+                            )
+                        )
+                    payload = {k: str(v) for k, v in form.items()}
+                    return JSONResponse(svc.handle_analyze_request(payload))
+                body = await request.json()
+                if not isinstance(body, dict):
+                    raise ValueError("Request body must be a JSON object.")
+                return JSONResponse(svc.handle_analyze_request(body))
+            except FileNotFoundError as exc:
+                return JSONResponse({"detail": str(exc)}, status_code=404)
+            except ValueError as exc:
+                return JSONResponse({"detail": str(exc)}, status_code=400)
+            except Exception as exc:
+                return JSONResponse({"detail": str(exc)}, status_code=500)
+
+        async def list_reviews(request: Request):
+            try:
+                limit = int(request.query_params.get("limit", "50"))
+            except ValueError:
+                limit = 50
+            return JSONResponse(svc.audit.recent(limit=max(1, min(limit, 500))))
+
+        async def create_review(request: Request):
+            try:
+                data = await request.json()
+                if not isinstance(data, dict):
+                    raise ValueError("Expected JSON object.")
+                entry = svc.audit.add(
+                    pair_id=str(data.get("pair_id", "unknown")),
+                    reviewer=str(data.get("reviewer", "Analyst")),
+                    model_verdict=str(data.get("model_verdict", "unknown")),
+                    human_action=str(data.get("human_action", "confirm_model")),
+                    notes=str(data.get("notes", "")),
+                    mode=str(data.get("mode", svc.mode)),
+                    perturbation=str(data.get("perturbation", "clean")),
+                )
+                return JSONResponse(entry, status_code=201)
+            except ValueError as exc:
+                return JSONResponse({"detail": str(exc)}, status_code=400)
+
+        async def export_bundle(_request: Request):
+            return JSONResponse(
+                svc.get_export_bundle(framework_name),
+                headers={"Content-Disposition": 'attachment; filename="terrawatch_audit_bundle.json"'},
+            )
+
+        routes = [
+            Route("/", serve_index, methods=["GET"]),
+            Route("/health", health, methods=["GET"]),
+            Route("/status", status, methods=["GET"]),
+            Route("/api/meta", meta, methods=["GET"]),
+            Route("/openapi.json", openapi, methods=["GET"]),
+            Route("/docs", docs, methods=["GET"]),
+            Route("/analyze", analyze, methods=["POST"]),
+            Route("/api/analyze", analyze, methods=["POST"]),
+            Route("/predict", predict, methods=["POST"]),
+            Route("/api/reviews", list_reviews, methods=["GET"]),
+            Route("/reviews", list_reviews, methods=["GET"]),
+            Route("/api/review", create_review, methods=["POST"]),
+            Route("/reviews", create_review, methods=["POST"]),
+            Route("/api/export", export_bundle, methods=["GET"]),
+        ]
+        if APP_DIR.is_dir():
+            routes.append(Mount("/static", app=StaticFiles(directory=str(APP_DIR)), name="static"))
+
+        application = Starlette(routes=routes)
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=["*"],
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+        application.state.service = svc
+        return application
+
+
+app = create_app()
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    host = os.getenv("TERRAWATCH_HOST", "0.0.0.0")
+    port = int(os.getenv("PORT", os.getenv("TERRAWATCH_PORT", "8000")))
+    uvicorn.run("api.main:app", host=host, port=port, reload=False)
