@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TerraWatch Mission-Control Workbench — IIT Madras Group 7</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#d9ed85" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9" stroke="#38bdf8" stroke-opacity="0.7"></circle>
+          <path d="M3.6 9h16.8M3.6 15h16.8"></path>
+          <path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"></path>
+        </svg>
+      </div>
+      <div>
+        <h1>
+          <span class="accent">TerraWatch</span> Mission-Control Workbench
+          <span class="version-chip">M6 PROD</span>
+        </h1>
+        <div class="sub">
+          IIT Madras BS DSAI Lab (BSDA4001) · Group 7 · D03 BIT-ResNet18 + C06 RSCaMa + Stage C OpenCV Witness + Stage D Calibrated Hybrid Verifier
+        </div>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <span class="status-pill hw" id="hwBadge" title="Active compute backend and runtime mode">
+        <span class="pulse-dot" id="hwDot"></span>
+        <span id="hwText">Detecting hardware...</span>
+      </span>
+      <span class="status-pill sha" id="shaBadge" title="Verified SHA-256 checkpoint provenance">
+        SHA-256 Registry
+      </span>
+      <a class="btn ghost" href="/docs" target="_blank" rel="noopener">API Docs</a>
+      <button class="btn ghost" id="btnExport" type="button">Export JSON</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="workspace-grid">
+      <!-- LEFT WORKSPACE -->
+      <section class="col-stack">
+        <!-- Curated Showcase + Stress Perturbation + Uploader -->
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Held-Out Test Showcase &amp; Scene Controls</h2>
+            <span class="spinner" id="spinner"><span class="spin-ring"></span>Running pipeline...</span>
+          </div>
+
+          <div class="showcase-grid" id="showcaseGrid"></div>
+
+          <div class="action-bar">
+            <button class="primary" id="btnRandom" type="button">Random Held-Out Test Pair</button>
+            <button id="btnToggleUpload" type="button">Custom T1 / T2 Upload</button>
+
+            <div class="control-group">
+              <span class="control-label">Stress Perturbation</span>
+              <select id="pertSelect" aria-label="Live Stress Perturbation"></select>
+            </div>
+          </div>
+
+          <div class="upload-drawer" id="uploadDrawer">
+            <div class="drop-grid">
+              <div class="drop-zone" id="dropT1">
+                <input type="file" id="fileT1" accept="image/*" />
+                <img class="preview-thumb" id="prevT1" alt="T1 preview" />
+                <div class="dz-title">T1 (Before) Image</div>
+                <div class="dz-sub" id="nameT1">Drop PNG/JPG or click to browse</div>
+              </div>
+              <div class="drop-zone" id="dropT2">
+                <input type="file" id="fileT2" accept="image/*" />
+                <img class="preview-thumb" id="prevT2" alt="T2 preview" />
+                <div class="dz-title">T2 (After) Image</div>
+                <div class="dz-sub" id="nameT2">Drop PNG/JPG or click to browse</div>
+              </div>
+            </div>
+            <div class="upload-footer">
+              <input
+                type="text"
+                class="text-input"
+                id="customCaption"
+                placeholder="Optional custom claim caption (leave blank for automatic captioning)..."
+                style="flex: 1; min-width: 220px;"
+              />
+              <button class="primary" id="btnRunUpload" type="button">Analyze Uploaded Pair</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Bitemporal Inspector -->
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Interactive Bitemporal Inspector</h2>
+            <div class="tab-bar" role="tablist">
+              <button class="tab-btn active" type="button" data-view="slider">Wipe Slider</button>
+              <button class="tab-btn" type="button" data-view="strip">4-Panel Strip</button>
+              <button class="tab-btn" type="button" data-view="zoom">Side-by-Side Zoom</button>
+            </div>
+          </div>
+
+          <!-- View 1: Wipe Slider + Opacity -->
+          <div class="inspector-view active" id="view-slider">
+            <div class="compare-stage" id="compareStage">
+              <img id="cmpLeft" alt="T1 Before" />
+              <div class="compare-right-wrap" id="cmpRightWrap">
+                <img id="cmpRightBase" alt="T2 After" />
+                <img id="cmpRightOverlay" class="compare-overlay-layer" alt="D03 Change Mask Overlay" />
+              </div>
+              <div class="compare-divider" id="cmpLine"></div>
+              <div class="compare-handle" id="cmpHandle">&#8596;</div>
+              <span class="viewport-badge left">T1 (Before)</span>
+              <span class="viewport-badge right" id="cmpRightTag">T2 + Mask (72%)</span>
+            </div>
+
+            <div class="sliders-panel">
+              <div class="slider-control">
+                <div class="slider-header">
+                  <span>Temporal Wipe (T1 &#8596; T2)</span>
+                  <strong id="wipeVal">50%</strong>
+                </div>
+                <input type="range" id="wipeSlider" min="0" max="100" value="50" />
+              </div>
+              <div class="slider-control">
+                <div class="slider-header">
+                  <span>Mask Overlay Opacity</span>
+                  <strong id="opacityVal">72%</strong>
+                </div>
+                <input type="range" id="opacitySlider" min="0" max="100" value="72" />
+              </div>
+            </div>
+          </div>
+
+          <!-- View 2: 4-Panel Strip -->
+          <div class="inspector-view" id="view-strip">
+            <div class="strip-grid">
+              <figure><img id="imgT1" alt="T1 Before" /><figcaption>T1 (Before)</figcaption></figure>
+              <figure><img id="imgT2" alt="T2 After" /><figcaption>T2 (After)</figcaption></figure>
+              <figure><img id="imgOverlay" alt="T2 + D03 Overlay" /><figcaption>T2 + Change Overlay</figcaption></figure>
+              <figure><img id="imgMask" alt="3-Class Mask" /><figcaption>3-Class Mask</figcaption></figure>
+            </div>
+          </div>
+
+          <!-- View 3: Side-by-Side Zoom -->
+          <div class="inspector-view" id="view-zoom">
+            <div class="zoom-toolbar">
+              <span>Hover across either tile for synchronized inspection</span>
+              <div class="tab-bar">
+                <button class="tab-btn active" type="button" data-zoom="1">1x</button>
+                <button class="tab-btn" type="button" data-zoom="2">2x</button>
+                <button class="tab-btn" type="button" data-zoom="3">3x</button>
+              </div>
+            </div>
+            <div class="zoom-grid">
+              <div class="zoom-pane" id="zoomPaneT1">
+                <img id="zoomImgT1" alt="Zoomed T1" />
+                <span class="viewport-badge left">T1 (Before)</span>
+              </div>
+              <div class="zoom-pane" id="zoomPaneT2">
+                <img id="zoomImgT2" alt="Zoomed T2" />
+                <img id="zoomImgOverlay" class="compare-overlay-layer" alt="Zoomed Overlay" />
+                <span class="viewport-badge right">T2 + Mask</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="legend-row">
+            <span><span class="legend-dot" style="background:#f87171;"></span>Building Change (Class 2)</span>
+            <span><span class="legend-dot" style="background:#38bdf8;"></span>Road Change (Class 1)</span>
+            <span><span class="legend-dot" style="background:#d9ed85;"></span>Stage C Candidate BBox</span>
+          </div>
+        </div>
+
+        <!-- Stage-by-Stage Telemetry -->
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Live Stage-by-Stage Telemetry</h2>
+            <span class="card-subtitle" id="telemetryModeLabel">0.5m GSD Physical Footprint</span>
+          </div>
+          <div class="telemetry-grid">
+            <div class="kpi-tile">
+              <div class="k">Stage A · D03 BIT</div>
+              <div class="v" id="kDet">—</div>
+              <div class="s" id="kDetSub">Change Detector</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="k">Stage B · C06 RSCaMa</div>
+              <div class="v" id="kCap">—</div>
+              <div class="s" id="kKernel">Kernel Mode</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="k">Stage C · Witness</div>
+              <div class="v" id="kStageC">—</div>
+              <div class="s">OpenCV Structural</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="k">Stage D + Total</div>
+              <div class="v" id="kTot">—</div>
+              <div class="s" id="kStageD">Hybrid Gate ms</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="k">Changed Footprint</div>
+              <div class="v" id="kArea">—</div>
+              <div class="s" id="kPx">px · m² @ 0.5m GSD</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="k">System Verdict</div>
+              <div class="v" id="kVerd">—</div>
+              <div class="s" id="kPair">Pair ID</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Collapsible Ground Truth Comparison Drawer -->
+        <div class="card" id="gtCard" style="display:none;">
+          <div class="card-head">
+            <h2 class="card-title">Held-Out Ground Truth Verification</h2>
+            <button id="btnToggleGT" type="button">Reveal Ground Truth</button>
+          </div>
+          <div class="gt-drawer" id="gtDrawer">
+            <div class="gt-layout">
+              <figure><img id="gtMaskImg" alt="GT Mask" /><figcaption>Official GT Mask</figcaption></figure>
+              <figure><img id="gtOverImg" alt="GT Overlay" /><figcaption>T2 + GT Overlay</figcaption></figure>
+              <div>
+                <div class="caption-label">Live Pair Metrics vs Ground Truth</div>
+                <div id="gtMetrics" style="font-family:var(--mono);font-size:11.5px;margin:4px 0 10px;color:var(--ink);"></div>
+                <div class="caption-label">Human Reference Captions</div>
+                <ul class="gt-caps" id="gtCaps"></ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT WORKSPACE -->
+      <section class="col-stack">
+        <!-- Operational Scope & Advisories -->
+        <div class="advisory-stack" id="advisoryStack"></div>
+
+        <!-- Stage B Caption + Stage D Verified Description -->
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Stage B Caption &amp; Stage D Verified Output</h2>
+            <span class="verdict-pill accept" id="overallPill">—</span>
+          </div>
+          <div class="caption-block">
+            <div class="caption-label">Generated RSCaMa Caption (C06 Frozen-CLIP)</div>
+            <div class="caption-text" id="genCap">—</div>
+          </div>
+          <div class="caption-block verified">
+            <div class="caption-label">M5 Calibrated Mask-First Hybrid Verified Description</div>
+            <div class="caption-text" id="verDesc">—</div>
+          </div>
+        </div>
+
+        <!-- Atomic Claim Verification Cards -->
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Atomic Claim Verification &amp; Stage C Witness</h2>
+            <span class="card-subtitle" id="claimCount">0 claims</span>
+          </div>
+          <div class="claims-list" id="claimsContainer"></div>
+        </div>
+
+        <!-- Human-in-the-Loop Analyst Override & Append-Only Audit Log -->
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Human-in-the-Loop Analyst Audit Log</h2>
+            <span class="card-subtitle">Append-Only SQLite Provenance</span>
+          </div>
+
+          <div class="review-grid">
+            <input class="text-input" id="revName" placeholder="Analyst name" value="Shoaib (SSSM)" />
+            <select id="revAction" aria-label="Analyst Review Action">
+              <option value="confirm_model">Confirm Model Verdict</option>
+              <option value="override_accept">Override &rarr; Accept</option>
+              <option value="override_reject">Override &rarr; Reject</option>
+              <option value="flag_review">Flag for Escalation</option>
+            </select>
+          </div>
+          <div class="review-row">
+            <input class="text-input" id="revNotes" placeholder="Optional analyst observation or field note..." style="flex:1;" />
+            <button class="primary" id="btnSubmitReview" type="button">Save Entry</button>
+          </div>
+
+          <div class="audit-log" id="auditList"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
