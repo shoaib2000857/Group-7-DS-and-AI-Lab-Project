@@ -158,7 +158,8 @@ def _clean_math(text: str) -> str:
             (r"\sum_k", "Σ_k"),
             (r"\left(", "("), (r"\right)", ")"),
             (r"\ge", "≥"), (r"\le", "≤"), (r"\neq", "≠"), (r"\pm", "±"),
-            (r"\times", "×"), (r"\in", " in "), (r"\kappa", "κ"), (r"\Delta", "Δ"),
+            (r"\times", "×"), (r"\infty", "∞"), (r"\in", " in "), (r"\kappa", "κ"), (r"\Delta", "Δ"),
+            (r"\approx", "≈"), (r"\,", " "), (r"\cdot", "·"), (r"\ldots", "…"),
             (r"\gamma", "γ"), (r"\tau_A", "τ_A"), (r"\tau_R", "τ_R"), (r"\tau", "τ"),
             (r"^\circ", "°"), (r"\{", "{"), (r"\}", "}"),
             (r"\%", "%"), (r"\downarrow", "↓"), (r"\to", "→"),
@@ -594,11 +595,11 @@ def build_slides_pdf(m5_dir: Path, out_pdf: Path) -> Path:
             ("1. Spatial Change Detection (1,858 LEVIR-MCI Test Pairs, 121.77M Pixels)",
              f"Frozen BIT-ResNet18 (D03) achieves {d03['change_miou']*100:.2f}% Change mIoU, {d03['binary_f1']*100:.2f}% Binary F1, {d03['roc_pr']['roc_auc']:.4f} ROC-AUC, and {d03['roc_pr']['pr_auc']:.4f} PR-AUC at 7.7 ms/pair on RTX 4060."),
             ("2. Bitemporal Change Captioning (1,858 Held-Out Test Pairs)",
-             f"Frozen-CLIP RSCaMa (C06) achieves BLEU-4 = {c06_b4}, BERTScore-F1 = {c06_bert}, with 3.83x Triton fused-scan inference speedup (23.3 ms vs 89.4 ms P50 on RTX 4060)."),
-            ("3. Calibrated Mask-First Hybrid Verification & Blind Human Audit (240 Ratings)",
-             f"Val-locked routing achieves {hyb_prec} proxy precision & 100.0% human-verified groundedness (62/62 agreed Test claims, 0.0% hallucinations vs 7.8% unverified) while cutting Qwen3-VL calls by {hyb_save}."),
-            ("4. Robustness, Transfer & Operational Readiness",
-             "D03 wins 12/17 Test stress conditions (+33.6 pts blur r=2.0, +12.0 pts 0.5x downscale), leads SECOND-CC zero-shot transfer (+5.46 F1 pts), and ships with SHA-256 verified CLI + Evidence Review UI."),
+             f"Frozen-CLIP RSCaMa (C06) reaches BLEU-4 = {c06_b4}, BERTScore-F1 = {c06_bert} (3.83x Triton speedup, 23.3 ms P50 on RTX 4060). Factual diagnostics tracked separately: 3.57% NC FA, 11.78% Miss, 4.93% ObjHall, exact counts deferred."),
+            ("3. Proxy vs. Blind Human Verification (185 Proxy / 120 Human Claims)",
+             f"Val-locked Mask-First Hybrid: {hyb_prec} proxy precision (6.06% risk, -{hyb_save} VLM calls); human audit: 62/62 (100%) on consensus-agreed accepts, 62/67 (92.54%) worst-case with 5 unadjudicated disputes."),
+            ("4. Scoped Operational Envelope (0.5 m Road & Building Focus)",
+             "Validated on 0.5 m RGB urban road/building edits (>1,000 px); NOT a general-purpose change detector (70.5% SECOND-CC out-of-ontology) and weak on tiny <62.5 m² edits (12.99% F1)."),
         ],
         dark=False, num=2, subtitle="Every metric measured once on locked Milestone 4 artifacts",
     )
@@ -631,7 +632,7 @@ def build_slides_pdf(m5_dir: Path, out_pdf: Path) -> Path:
     figure_slide(
         "Change-Area Stratification & Unchanged False-Alarm Curve",
         "m5_stratified_area_performance.png",
-        "D03 reaches 87.68% F1 on large changes (>4k px) and 73.80% on medium changes; tiny (<250 px) structures (12.99% F1) define the primary small-object recall boundary.",
+        "D03 reaches 87.68% F1 on large edits (>1,000 m²), but drops to 48.88% (<164 m²) and 12.99% on tiny edits (<62.5 m²): users monitoring small structures must be warned of high miss risk.",
         dark=False, num=5,
     )
 
@@ -639,7 +640,7 @@ def build_slides_pdf(m5_dir: Path, out_pdf: Path) -> Path:
     figure_slide(
         "Held-Out Test Captioner Semantics & Hallucination Audit (1,858 Pairs)",
         "m5_captioner_semantic_comparison.png",
-        "Frozen-CLIP C06 delivers strong BLEU-4, CIDEr-D, METEOR & BERTScore-F1 while slashing unchanged-scene hallucinations relative to unfrozen C01/C04.",
+        "Similarity != factuality: C06 reaches 0.6126 BLEU-4 / 0.9490 BERTScore (below upstream C00 0.6551), while omission (11.78% Miss), hallucination (3.57% NC FA, 4.93% ObjHall), and exact counts are gated separately.",
         dark=False, num=6,
     )
 
@@ -655,7 +656,7 @@ def build_slides_pdf(m5_dir: Path, out_pdf: Path) -> Path:
     figure_slide(
         "Blind Dual-Rater Human Evaluation (120 Test Claims, 240 Ratings)",
         "m5_human_audit_agreement.png",
-        "All 4 raters completed 60/60 blind ratings (85.0% exact agreement, 100% category agreement): M5 Hybrid achieves 100.0% human-verified groundedness (62/62, 0.0% hallucinations vs 7.8% unverified & 11.1% 4-View VLM).",
+        "85.0% agreement (102/120; 18 disputes unadjudicated): Hybrid = 62/62 (100% CI 94.2-100%) on agreed accepts, 62/67 (92.54%) worst-case. Proxy vs human agreement is 70.6% (proxy is stricter/ontology-bound).",
         dark=False, num=8,
     )
 
@@ -685,7 +686,7 @@ def build_slides_pdf(m5_dir: Path, out_pdf: Path) -> Path:
     figure_slide(
         "Zero-Shot Cross-Dataset Transfer: SECOND-CC 6-Class Dissection",
         "m5_second_cc_6class.png",
-        "70.5% of SECOND-CC changes lie outside LEVIR-MCI's building/road ontology; D03 leads A03 on building recall (22.8% vs 16.6%) and overall F1 (23.2% vs 17.7%) while suppressing trees/water.",
+        "NOT a general-purpose change detector: 70.5% of SECOND-CC edits lie outside road/building supervision, and zero-shot building recall is 22.8% (D03) vs 16.6% (A03) — local fine-tuning is required beyond LEVIR-MCI.",
         dark=False, num=11,
     )
 
@@ -723,8 +724,8 @@ def build_slides_pdf(m5_dir: Path, out_pdf: Path) -> Path:
              "LEVIR-MCI's 2-class Texas ontology (70.5% SECOND-CC gap), <250 px tiny-structure recall (12.99% F1), localized cloud-haze vulnerability, and 502M unused inherited Mamba embedding weights."),
             ("High-ROI Roadmap",
              "(1) Strip 502M unused Mamba embeddings -> 55% smaller C06 checkpoint; (2) Cloud/shadow pre-filter & D03+A03 sharpness-gated ensemble; (3) Multi-ontology fine-tuning + Evidence Review human-in-the-loop retraining."),
-            ("Deployment Readiness Verdict",
-             "TerraWatch meets all Milestone 5 accuracy, groundedness, robustness, and latency criteria as a human-in-the-loop satellite change-review workbench with cryptographic provenance and full auditability."),
+            ("Deployment Readiness Verdict (Controlled Pilot Only)",
+             "Results support a controlled human-in-the-loop pilot strictly for 0.5 m RGB road/building monitoring (~15% claims deferred to analysts). Adjudicating the 18 human disputes and multi-region fine-tuning remain prerequisites before broader use."),
         ],
         dark=True, num=15, subtitle="Ready for Capstone Defense & Controlled Human-in-the-Loop Pilot",
     )
@@ -788,11 +789,15 @@ def assemble_master_markdown(sections_dir: Path, out_md: Path) -> Path:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sections-dir", default=str(M5_DIR / "submission/sections"))
+    ap.add_argument("--md-in", default=None, help="Optional pre-assembled Markdown report to render directly instead of re-assembling sections")
     ap.add_argument("--out-dir", default=str(M5_DIR / "submission"))
     args = ap.parse_args()
 
     out_dir = Path(args.out_dir)
-    master_md = assemble_master_markdown(Path(args.sections_dir), out_dir / "Milestone5_Report.md")
+    if args.md_in:
+        master_md = Path(args.md_in).resolve()
+    else:
+        master_md = assemble_master_markdown(Path(args.sections_dir), out_dir / "Milestone5_Report.md")
     build_report_pdf(master_md, out_dir / "DSAI Lab_Group 7_Milestone 5.pdf")
     build_slides_pdf(M5_DIR, out_dir / "DSAI Lab_Group 7_Milestone 5_Slides.pdf")
 
