@@ -18,7 +18,9 @@
 2. **Triton-Accelerated Change Captions (`C06_rscama_frozen_clip`)** — Generates concise natural-language summaries (**0.6126** Test BLEU-4, **0.9490** BERTScore-F1, **3.57%** unchanged false-alarm rate) with an exact fused Triton selective-scan kernel delivering **10.2×** faster training and **3.83×** faster inference on CUDA GPUs.
 3. **Deterministic OpenCV Visual Witness (Stage C)** — Extracts atomic `(object, action, location, quantity)` claims, contextual $\ge 32\text{ px}$ $T_1$/$T_2$ crops, CIE-LAB luminance deltas, Sobel edge shifts, SSIM, rectilinearity, and alignment-jitter diagnostics on host CPU.
 4. **Calibrated Mask-First Hybrid Verification (Stage D)** — Settles **90.27%** of claims deterministically without a VLM call, routes only ambiguous cases (`9.73%`) to frozen `Qwen/Qwen3-VL-4B-Instruct`, and enforces deterministic `DEFER` rules for exact numeric counts and out-of-ontology land cover—achieving **93.94%** proxy precision (**4.37×** lower selective risk than unverified captions), **0.0710** ECE, and **100.0% (`62/62`)** consensus human groundedness (`92.54%` / `62/67` worst-case bound across open disputes).
-5. **Interactive Geospatial Workbench & Production REST API** — Full FastAPI service (`api/main.py`) and zero-CDN dark-slate web workbench (`app/`) featuring a Before/After wipe slider, mask opacity blending, 8-condition live stress perturbations, custom $T_1$/$T_2$ upload, collapsible Ground Truth reveal, and an append-only SQLite analyst override log.
+5. **Aerospace Mission-Control Workbench & Production REST API** — Full FastAPI service (`api/main.py`) serving a statically exported **Next.js 15 + React 19 + TypeScript + Tailwind CSS + shadcn/ui (Radix) + Framer Motion + Recharts** Mission-Control Workbench (`frontend/` → `app/`) styled with Adobe Fonts (`Neue Haas Grotesk Display`, `Aktiv Grotesk`, `IBM Plex Mono`). Includes 3 dedicated views — **Workbench (`/`)**, **Benchmarks (`/analytics/`)**, and **Provenance (`/provenance/`)** — featuring an interactive Before/After wipe comparator, 4-panel strip, 1×–3× zoom, mask opacity HUD, 8-condition live stress perturbations, custom $T_1$/$T_2$ upload modal, blind Ground Truth drawer, and append-only SQLite analyst override log.
+
+![TerraWatch Mission-Control Workbench](docs/assets/workbench_ui.png)
 
 ### System Architecture
 
@@ -36,7 +38,7 @@ flowchart LR
     VLM --> OUT
 
     OUT --> API["FastAPI REST Service<br/>(api/main.py)"]
-    API --> UI["Geospatial Workbench UI<br/>(app/index.html)"]
+    API --> UI["Next.js Mission-Control UI<br/>(frontend/ -> app/)"]
     API --> DB[("Append-Only SQLite<br/>Analyst Audit Store")]
 ```
 
@@ -286,7 +288,8 @@ All Milestone 5 evaluations were executed once on frozen Milestone 4 checkpoints
 ```text
 Group-7-DS-and-AI-Lab-Project/
 ├── api/                         # FastAPI/ASGI REST service (api/main.py)
-├── app/                         # Zero-CDN Geospatial Workbench UI (index.html, styles.css, app.js)
+├── frontend/                    # Next.js 15 + TypeScript + shadcn/ui + Framer Motion + Recharts UI source
+├── app/                         # Pre-built static export served directly by FastAPI (zero Node.js runtime needed)
 ├── src/                         # Modular core package
 │   ├── data/                    # Governed dataset auditing, zero-leakage splitting, loaders
 │   ├── models/                  # BIT-ResNet18, RSCaMa + Triton compat, atomic claim parser, Qwen3-VL referee

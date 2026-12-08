@@ -1303,14 +1303,50 @@ def create_app(service: Optional[TerraWatchService] = None):
             allow_headers=["*"],
         )
         if APP_DIR.is_dir():
+            next_static = APP_DIR / "_next"
+            if next_static.is_dir():
+                application.mount("/_next", StaticFiles(directory=str(next_static)), name="next_static")
             application.mount("/static", StaticFiles(directory=str(APP_DIR)), name="static")
+
+        def _serve_html(rel_path: str):
+            target = APP_DIR / rel_path
+            if not target.is_file():
+                target = APP_DIR / "index.html"
+            if not target.is_file():
+                raise HTTPException(status_code=404, detail="Workbench UI not found.")
+            return FileResponse(target, media_type="text/html")
+
+        def _serve_text(rel_path: str):
+            target = APP_DIR / rel_path
+            if not target.is_file():
+                raise HTTPException(status_code=404, detail="RSC payload not found.")
+            return FileResponse(target, media_type="text/x-component; charset=utf-8")
 
         @application.get("/", include_in_schema=False)
         def serve_index():
-            idx = APP_DIR / "index.html"
-            if not idx.is_file():
-                raise HTTPException(status_code=404, detail="Workbench UI not found.")
-            return FileResponse(idx, media_type="text/html")
+            return _serve_html("index.html")
+
+        @application.get("/index.txt", include_in_schema=False)
+        def serve_index_rsc():
+            return _serve_text("index.txt")
+
+        @application.get("/analytics", include_in_schema=False)
+        @application.get("/analytics/", include_in_schema=False)
+        def serve_analytics():
+            return _serve_html("analytics/index.html")
+
+        @application.get("/analytics/index.txt", include_in_schema=False)
+        def serve_analytics_rsc():
+            return _serve_text("analytics/index.txt")
+
+        @application.get("/provenance", include_in_schema=False)
+        @application.get("/provenance/", include_in_schema=False)
+        def serve_provenance():
+            return _serve_html("provenance/index.html")
+
+        @application.get("/provenance/index.txt", include_in_schema=False)
+        def serve_provenance_rsc():
+            return _serve_text("provenance/index.txt")
 
         @application.get("/health")
         def health():
@@ -1418,11 +1454,37 @@ def create_app(service: Optional[TerraWatchService] = None):
 
         framework_name = "starlette-asgi"
 
-        async def serve_index(_request: Request):
-            idx = APP_DIR / "index.html"
-            if not idx.is_file():
+        async def _serve_html_starlette(rel_path: str):
+            target = APP_DIR / rel_path
+            if not target.is_file():
+                target = APP_DIR / "index.html"
+            if not target.is_file():
                 return JSONResponse({"detail": "Workbench UI not found."}, status_code=404)
-            return FileResponse(idx, media_type="text/html")
+            return FileResponse(target, media_type="text/html")
+
+        async def _serve_text_starlette(rel_path: str):
+            target = APP_DIR / rel_path
+            if not target.is_file():
+                return JSONResponse({"detail": "RSC payload not found."}, status_code=404)
+            return FileResponse(target, media_type="text/x-component; charset=utf-8")
+
+        async def serve_index(_request: Request):
+            return await _serve_html_starlette("index.html")
+
+        async def serve_index_rsc(_request: Request):
+            return await _serve_text_starlette("index.txt")
+
+        async def serve_analytics(_request: Request):
+            return await _serve_html_starlette("analytics/index.html")
+
+        async def serve_analytics_rsc(_request: Request):
+            return await _serve_text_starlette("analytics/index.txt")
+
+        async def serve_provenance(_request: Request):
+            return await _serve_html_starlette("provenance/index.html")
+
+        async def serve_provenance_rsc(_request: Request):
+            return await _serve_text_starlette("provenance/index.txt")
 
         async def health(_request: Request):
             return JSONResponse(svc.get_health())
@@ -1520,6 +1582,13 @@ def create_app(service: Optional[TerraWatchService] = None):
 
         routes = [
             Route("/", serve_index, methods=["GET"]),
+            Route("/index.txt", serve_index_rsc, methods=["GET"]),
+            Route("/analytics", serve_analytics, methods=["GET"]),
+            Route("/analytics/", serve_analytics, methods=["GET"]),
+            Route("/analytics/index.txt", serve_analytics_rsc, methods=["GET"]),
+            Route("/provenance", serve_provenance, methods=["GET"]),
+            Route("/provenance/", serve_provenance, methods=["GET"]),
+            Route("/provenance/index.txt", serve_provenance_rsc, methods=["GET"]),
             Route("/health", health, methods=["GET"]),
             Route("/status", status, methods=["GET"]),
             Route("/api/meta", meta, methods=["GET"]),
@@ -1535,6 +1604,9 @@ def create_app(service: Optional[TerraWatchService] = None):
             Route("/api/export", export_bundle, methods=["GET"]),
         ]
         if APP_DIR.is_dir():
+            next_static = APP_DIR / "_next"
+            if next_static.is_dir():
+                routes.append(Mount("/_next", app=StaticFiles(directory=str(next_static)), name="next_static"))
             routes.append(Mount("/static", app=StaticFiles(directory=str(APP_DIR)), name="static"))
 
         application = Starlette(routes=routes)

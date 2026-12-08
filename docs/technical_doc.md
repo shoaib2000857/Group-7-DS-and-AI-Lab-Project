@@ -260,7 +260,7 @@ TerraWatch supports five production-ready deployment topologies documented in [`
 
 | Target | Entry Point / Manifest | Default Port | Compute Tier | Highlights |
 |---|---|---|---|---|
-| **1. Local FastAPI + Workbench UI** | `uvicorn api.main:app --host 0.0.0.0 --port 8000` | `8000` | CUDA / MPS / Intel XPU / CPU / Replay | Zero-CDN UI at `/`, Swagger API docs at `/docs`, live SQLite audit store |
+| **1. Local FastAPI + Workbench UI** | `uvicorn api.main:app --host 0.0.0.0 --port 8000` | `8000` | CUDA / MPS / Intel XPU / CPU / Replay | Next.js 15 Mission-Control UI at `/` (`/analytics/`, `/provenance/`), Swagger API docs at `/docs`, live SQLite audit store |
 | **2. Docker Auto-Hardware Container** | [`Dockerfile`](../Dockerfile), [`docker-compose.yml`](../docker-compose.yml), [`deployment/docker-entrypoint.sh`](../deployment/docker-entrypoint.sh) | `8000` | `cpu`, `cuda`, or `intel` (`/dev/dri`) profiles | Startup hardware probe sets `TERRAWATCH_DEVICE`; optional `TERRAWATCH_AUTO_DOWNLOAD=true` fetches SHA-256 checkpoints |
 | **3. GCP Cloud Run (Serverless)** | [`deployment/cloudrun/Dockerfile.cloudrun`](../deployment/cloudrun/Dockerfile.cloudrun), [`service.yaml`](../deployment/cloudrun/service.yaml), `deploy.sh` / `deploy.ps1` | `8080` (`$PORT`) | Serverless CPU (`2 vCPU`, `2 GiB RAM`, `minScale: 0`, `maxScale: 2`) | Free-tier friendly (`2M req/mo`), `<3s` cold start, pre-bundled `data/samples/`, `/health` liveness & startup probes |
 | **4. Hugging Face Spaces** | [`deployment/huggingface_spaces/Dockerfile`](../deployment/huggingface_spaces/Dockerfile), `README.md`, `app.py` | `7860` | HF CPU Basic (free) or ZeroGPU / T4 | Compliant non-root user (`uid 1000`), YAML SDK frontmatter (`sdk: docker`) |

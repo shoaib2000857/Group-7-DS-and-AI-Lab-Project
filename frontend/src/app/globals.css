@@ -1,0 +1,106 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-display: "neue-haas-grotesk-display", "aktiv-grotesk", "Inter", system-ui, -apple-system, sans-serif;
+  --font-sans: "aktiv-grotesk", "acumin-pro", "neue-haas-grotesk-text", "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "ibm-plex-mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-obsidian: #05070a;
+  --color-surface: #0a0e14;
+  --color-elevated: #0f151e;
+  --color-inset: #070a0f;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-canvas: #05070a;
+  --bg-surface: #0a0e14;
+  --bg-elevated: #0f151e;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+}
+
+* {
+  border-color: var(--border-hairline);
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: #f1f5f9;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Precision aerospace coordinate dot-grid for the spatial viewport */
+.telemetry-grid {
+  background-color: #06090e;
+  background-image:
+    radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px),
+    linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+  background-size: 24px 24px, 96px 96px, 96px 96px;
+}
+
+/* Subtle orbital border-beam shimmer used ONLY while live inference is active */
+@keyframes orbital-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+.animate-orbital-sweep {
+  animation: orbital-sweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Subtle aerospace scanline inside active inference viewport */
+@keyframes scan-down {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.7;
+  }
+  80% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateY(450%);
+    opacity: 0;
+  }
+}
+
+.animate-scan-down {
+  animation: scan-down 1.4s ease-in-out infinite;
+}
+
+/* Clean custom dark scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.2);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.38);
+}
