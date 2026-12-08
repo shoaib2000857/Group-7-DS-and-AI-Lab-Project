@@ -66,3 +66,9 @@ env/
 Thumbs.db
 Desktop.ini
 base
+
+# Exclude Node source/caches from Python runtime images (static export is prebuilt in app/)
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/

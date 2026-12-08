@@ -31,7 +31,7 @@ flowchart LR
     VLM --> OUT
 
     OUT --> API["FastAPI REST Backend<br/>(api/main.py)<br/>/health /status /predict /analyze"]
-    API --> UI["Geospatial Workbench UI<br/>(app/index.html)<br/>Wipe Slider & Audit Log"]
+    API --> UI["Next.js Mission-Control UI<br/>(frontend/ -> app/)<br/>Workbench, Benchmarks & Provenance"]
     API --> DB[("Append-Only SQLite<br/>Analyst Override Store")]
 ```
 
@@ -54,7 +54,7 @@ TerraWatch is packaged as a unified, cross-hardware application with five deploy
 |---|---|---|---|
 | **REST Inference & Audit API** | [`api/main.py`](../api/main.py) | FastAPI + Uvicorn + Pydantic + SQLite | Serves `/health`, `/status`, `/api/meta`, `/analyze`, `/predict` (JSON & multipart upload), `/api/reviews`, `/api/review`, `/api/export`, and OpenAPI `/docs` |
 | **Cross-Hardware Runtime Selector** | [`src/inference/hardware.py`](../src/inference/hardware.py) | PyTorch / Triton / OpenVINO / OpenCV | Auto-detects NVIDIA CUDA (+ Triton), Apple Silicon MPS, Intel Arc XPU / OpenVINO NPU, CPU, or zero-weight Sample-Replay mode |
-| **Geospatial Workbench UI** | [`app/`](../app/) (`index.html`, `styles.css`, `app.js`) | Zero-CDN Vanilla HTML/CSS/JS | Dark-slate mission-control dashboard with Before/After wipe slider, mask opacity overlay, 8-condition live perturbation simulator, custom image upload, collapsible GT reveal, and append-only analyst override log |
+| **Mission-Control Workbench UI** | [`frontend/`](../frontend/) → [`app/`](../app/) | Next.js 15 + React 19 + TypeScript + Tailwind + shadcn/ui + Framer Motion + Recharts + Adobe Fonts | Obsidian aerospace workbench with 3 routes (`/`, `/analytics/`, `/provenance/`), interactive Before/After wipe comparator, 4-panel strip, 1×–3× zoom, mask opacity HUD, 8-condition live perturbation simulator, custom image upload modal, blind GT drawer, Recharts benchmark suite, and append-only SQLite analyst override log |
 | **Docker Auto-Hardware Container** | [`Dockerfile`](../Dockerfile), [`docker-compose.yml`](../docker-compose.yml), [`deployment/docker-entrypoint.sh`](../deployment/docker-entrypoint.sh) | Python 3.11-slim + `cpu` / `cuda` / `intel` profiles | Hardware-aware entrypoint supporting automatic checkpoint download and `uvicorn` serving on port `8000` |
 | **Serverless & Hosted Packages** | [`deployment/cloudrun/`](../deployment/cloudrun/), [`deployment/huggingface_spaces/`](../deployment/huggingface_spaces/) | GCP Cloud Run (scale-to-zero, port `8080`) & HF Spaces Docker (non-root uid `1000`, port `7860`) | Pre-configured, zero-idle-cost production manifests ready for cloud deployment |
 | **Interactive GPU Notebook** | [`notebooks/TerraWatch_M6_Live_Demo.ipynb`](../notebooks/TerraWatch_M6_Live_Demo.ipynb) | Google Colab / Kaggle (Tesla T4 / L4) | One-click GPU inference using pretrained SHA-256 checkpoints with inline visual trace rendering |

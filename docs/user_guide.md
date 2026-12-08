@@ -1,6 +1,8 @@
 # TerraWatch — Analyst User Guide
 
-Welcome to the **TerraWatch Geospatial Workbench** — an interactive web application built for remote-sensing analysts, urban planners, and geospatial reviewers to inspect satellite image changes with transparent visual evidence and claim-level verification.
+Welcome to the **TerraWatch Mission-Control Workbench** — a production **Next.js 15 + TypeScript + shadcn/ui + Framer Motion + Recharts** web application built for remote-sensing analysts, urban planners, and geospatial reviewers to inspect satellite image changes with transparent visual evidence, claim-level verification, interactive benchmark telemetry, and cryptographic weight provenance.
+
+![TerraWatch Mission-Control Workbench](assets/workbench_ui.png)
 
 ---
 
@@ -32,7 +34,10 @@ TerraWatch is purpose-built for **high-resolution ($\approx 0.5\,\text{m}$ GSD),
 uvicorn api.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open **[http://127.0.0.1:8000](http://127.0.0.1:8000)** in any modern browser (Chrome, Edge, Firefox, Safari). No internet connection or external CDNs are required once started.
+Open **[http://127.0.0.1:8000](http://127.0.0.1:8000)** in any modern browser (Chrome, Edge, Firefox, Safari). FastAPI serves the pre-built static Next.js export (`app/`) directly with zero Node.js runtime dependency, offering three views via the top navigation bar:
+- **`/` (Workbench):** Interactive 3-column mission desk (Held-Out Test Queue, Spatial Wipe / 4-Panel / Zoom Viewport, and Claims / Telemetry / Ground Truth / SQLite Audit Inspector).
+- **`/analytics/` (Benchmarks):** Five interactive Milestone 5 Recharts visualizations (stress degradation, selective-risk precision/coverage, cross-hardware latency, Triton speedup, and human audit agreement).
+- **`/provenance/` (Provenance):** Live auto-detected hardware telemetry, all 12 SHA-256 checkpoints from `configs/model_registry.json` with 1-click SHA copy, and ready-to-paste REST API snippets.
 
 > **Runtime Modes:** If you have downloaded the pretrained checkpoints (`python scripts/download_checkpoints.py --selected-only`), TerraWatch automatically activates **Live Neural Mode** on your detected GPU (NVIDIA CUDA, Apple MPS, Intel XPU/OpenVINO) or CPU. Without downloaded weights, it boots instantaneously in **Sample-Replay Mode** using 8 bundled held-out Test scenes with live OpenCV structural inspection, live hybrid verification, and live perturbation simulation.
 
@@ -54,7 +59,7 @@ Then open **[http://localhost:8000](http://localhost:8000)**. For NVIDIA GPU or 
 |---|---|---|
 | **Curated Showcase Cards (8 Cases)** | Click any of the 8 color-coded scenario cards in the left control bar | Exploring accepted building/road changes, caught hallucinations, exact-count deferrals, ontology deferrals, and small `<1%` edits |
 | **Random Held-Out Test Pair** | Click **Random Held-Out Test Pair** | Spot-checking unbiased scenes from the locked LEVIR-MCI Test set |
-| **Custom Image Upload** | Drag-and-drop (or browse for) your own **$T_1$ (Before)** and **$T_2$ (After)** PNG/JPEG satellite tiles | Analyzing custom co-registered `0.5 m` RGB image pairs (automatically resized to `256 × 256` RGB) |
+| **Custom Image Upload** | Click **Upload Custom Pair** in the left control bar to open the modal and drop your own **$T_1$ (Before)** and **$T_2$ (After)** PNG/JPEG satellite tiles | Analyzing custom co-registered `0.5 m` RGB image pairs (automatically resized to `256 × 256` RGB) |
 | **Stress Perturbation Selector** | Choose one of 8 conditions (`Clean`, `Blur r=1.0`, `Blur r=2.0`, `0.5x Downscale`, `Noise sigma=15`, `Darkening 0.75x`, `4px Shift`, `15% Cloud Haze`) before or during inspection | Stress-testing how image degradation impacts mask detection and claim verification |
 
 ### Outputs Displayed in the Workbench
@@ -92,9 +97,9 @@ Then open **[http://localhost:8000](http://localhost:8000)**. For NVIDIA GPU or 
 3. Observe how the perturbed $T_1$/$T_2$ tiles update immediately alongside refreshed Stage C witness quality flags, updated mask footprints, and live stage latencies.
 
 ### Step 4: Upload Your Own Satellite Pair
-1. Open the **Custom Pair Upload** tab in the left workspace.
-2. Drag and drop your co-registered **$T_1$ (Before)** image and **$T_2$ (After)** image (PNG, JPG, or WebP).
-3. Click **Analyze Uploaded Pair**. TerraWatch normalizes both images to `256 × 256` RGB, runs the full available pipeline, and presents the interactive wipe viewer, mask overlay, atomic claims, and operational advisories.
+1. Click **Upload Custom Pair** in the bottom of the left workspace to launch the modal dialog.
+2. Drop or browse for your co-registered **$T_1$ (Before)** image and **$T_2$ (After)** image (PNG, JPG, or WebP).
+3. Click **Run Pipeline**. TerraWatch normalizes both images to `256 × 256` RGB, runs the full available pipeline, and renders the interactive wipe viewport, mask overlay, atomic claims, and operational advisories.
 
 ### Step 5: Reveal Ground Truth (Optional Post-Inspection Check)
 1. On any held-out LEVIR-MCI Test pair, click **Reveal Ground Truth** below the viewer.

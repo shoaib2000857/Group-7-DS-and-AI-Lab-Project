@@ -98,3 +98,8 @@ outputs/model_notebooks/
 outputs/captioner_training/
 outputs/model_evaluation/
 .venv-*/
+
+# Next.js frontend build caches (compiled static export lives cleanly in app/)
+frontend/node_modules/
+frontend/.next/
+frontend/out/
