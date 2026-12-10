@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -99,6 +100,11 @@ def test_val_147_claims_replay_matches_locked_calibration():
 def test_model_registry_verifies_real_local_checkpoints():
     reg = REPO_ROOT / "POC/milestone5/configs/model_registry.json"
     runs = REPO_ROOT / "POC/milestone4/rework/runs"
+    if not runs.is_dir() or not any(runs.rglob("*.pt")):
+        pytest.skip(
+            "Local M4 checkpoint weights not present in fresh offline clone "
+            "(download pretrained weights via `python scripts/download_checkpoints.py --selected-only`)."
+        )
     res = verify_registry_checksums(reg, runs)
     assert res["all_present_verified"] is True
     assert res["checkpoints"]["D03_bit_lr3e4"]["status"] == "ok"
