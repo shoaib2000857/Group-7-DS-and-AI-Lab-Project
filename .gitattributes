@@ -1,0 +1,6 @@
+# Preserve byte-exact LF payloads under data/samples/ across Windows, macOS, and Linux
+# so SHA-256 checksums in data/samples/manifest.json match identically on every OS.
+data/samples/** -text
+
+# Keep shell entrypoints LF across platforms for Docker and Cloud Run builds
+*.sh text eol=lf

@@ -29,6 +29,14 @@ import cv2
 import numpy as np
 from PIL import Image, ImageFilter
 
+try:
+    from fastapi import Request  # type: ignore
+except ImportError:
+    try:
+        from starlette.requests import Request  # type: ignore
+    except ImportError:
+        Request = Any  # type: ignore
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -1282,7 +1290,7 @@ def create_app(service: Optional[TerraWatchService] = None):
     svc = service or TerraWatchService()
 
     try:
-        from fastapi import FastAPI, HTTPException, Request  # type: ignore
+        from fastapi import FastAPI, HTTPException  # type: ignore
         from fastapi.middleware.cors import CORSMiddleware  # type: ignore
         from fastapi.responses import FileResponse, JSONResponse  # type: ignore
         from fastapi.staticfiles import StaticFiles  # type: ignore
@@ -1447,7 +1455,6 @@ def create_app(service: Optional[TerraWatchService] = None):
     except ImportError:
         from starlette.applications import Starlette  # type: ignore
         from starlette.middleware.cors import CORSMiddleware  # type: ignore
-        from starlette.requests import Request  # type: ignore
         from starlette.responses import FileResponse, HTMLResponse, JSONResponse  # type: ignore
         from starlette.routing import Mount, Route  # type: ignore
         from starlette.staticfiles import StaticFiles  # type: ignore
