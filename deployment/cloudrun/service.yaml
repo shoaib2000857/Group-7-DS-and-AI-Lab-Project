@@ -15,7 +15,7 @@ spec:
       annotations:
         # Free-tier / ultra-low-cost serverless autoscaling (scale-to-zero = $0 idle)
         autoscaling.knative.dev/minScale: "0"
-        autoscaling.knative.dev/maxScale: "2"
+        autoscaling.knative.dev/maxScale: "1"
         run.googleapis.com/cpu-throttling: "true"
         run.googleapis.com/startup-cpu-boost: "true"
         run.googleapis.com/execution-environment: gen2
@@ -36,6 +36,10 @@ spec:
               value: "auto"
             - name: TERRAWATCH_CHECKPOINTS_DIR
               value: "/mnt/checkpoints"
+            - name: TERRAWATCH_BIT_SRC
+              value: "/app/vendor/BIT_CD"
+            - name: TERRAWATCH_RSCAMA_SRC
+              value: "/app/vendor/RSCaMa"
             - name: TERRAWATCH_DB_PATH
               value: "/tmp/terrawatch_audit.sqlite3"
             - name: TERRAWATCH_AUTO_DOWNLOAD
@@ -44,8 +48,8 @@ spec:
               value: "false"
           resources:
             limits:
-              cpu: "2"
-              memory: "2Gi"
+              cpu: "4"
+              memory: "8Gi"
           startupProbe:
             httpGet:
               path: /health
@@ -61,17 +65,16 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 4
             failureThreshold: 3
-          # Optional: uncomment with volumes below to mount pretrained checkpoints from Cloud Storage
-          # volumeMounts:
-          #   - name: checkpoints-gcs
-          #     mountPath: /mnt/checkpoints
-      # volumes:
-      #   - name: checkpoints-gcs
-      #     csi:
-      #       driver: gcsfuse.run.googleapis.com
-      #       readOnly: true
-      #       volumeAttributes:
-      #         bucketName: YOUR_TERRAWATCH_CHECKPOINTS_BUCKET
+          volumeMounts:
+            - name: checkpoints-gcs
+              mountPath: /mnt/checkpoints
+      volumes:
+        - name: checkpoints-gcs
+          csi:
+            driver: gcsfuse.run.googleapis.com
+            readOnly: true
+            volumeAttributes:
+              bucketName: terrawatch-iitm-g7-weights
   traffic:
     - percent: 100
       latestRevision: true

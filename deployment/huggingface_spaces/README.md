@@ -1,13 +1,14 @@
 ---
 title: TerraWatch — Satellite Change Analysis
 emoji: 🛰️
-colorFrom: blue
-colorTo: green
+colorFrom: indigo
+colorTo: blue
 sdk: docker
 app_port: 7860
+fullWidth: true
 pinned: false
 license: mit
-short_description: Grounded satellite change detection, captioning & verification
+short_description: Grounded satellite change detection & hybrid verification
 ---
 
 # TerraWatch — Satellite Change Analysis (Hugging Face Spaces)
