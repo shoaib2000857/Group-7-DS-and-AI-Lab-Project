@@ -62,23 +62,22 @@ RUN set -eux; \
       cpu) \
         pip install --index-url https://download.pytorch.org/whl/cpu \
             torch torchvision \
-            einops; \
+        && pip install einops; \
         ;; \
       cu124) \
         pip install --index-url https://download.pytorch.org/whl/cu124 \
             torch torchvision \
-            einops; \
+        && pip install einops; \
         ;; \
       xpu) \
         pip install --index-url https://download.pytorch.org/whl/xpu \
             torch torchvision \
-            einops; \
+        && pip install einops; \
         ;; \
       openvino) \
         pip install --index-url https://download.pytorch.org/whl/cpu \
             torch torchvision \
-            einops; \
-        pip install "openvino>=2024.4"; \
+        && pip install einops "openvino>=2024.4"; \
         ;; \
       replay|none) \
         echo "Skipping PyTorch installation (lightweight evidence-replay / OpenCV runtime)"; \

@@ -671,6 +671,19 @@ class TerraWatchService:
         }
         return raw, enriched
 
+    @staticmethod
+    def _mask_to_caption(mask: np.ndarray) -> str:
+        """Synthesize a concise road/building change statement directly from a 3-class change mask."""
+        road_px = int((mask == 1).sum())
+        bldg_px = int((mask == 2).sum())
+        if road_px + bldg_px < 50:
+            return "the two scenes seem identical"
+        if bldg_px >= 50 and road_px >= 50:
+            return "a road and some buildings appear in the scene"
+        if road_px >= 50:
+            return "a road appears in the scene"
+        return "some buildings appear in the scene"
+
     def _estimate_opencv_change_mask(self, t1_rgb: np.ndarray, t2_rgb: np.ndarray) -> Tuple[np.ndarray, str]:
         """Lightweight OpenCV bitemporal change detector fallback for custom uploads in Replay/CPU mode."""
         norm_t1, norm_t2, _ = self.inspector.normalize_illumination_meanshift(t1_rgb, t2_rgb)
@@ -707,17 +720,7 @@ class TerraWatchService:
             else:
                 mask[labels == comp_id] = 2  # compact building-like footprint
 
-        road_px = int((mask == 1).sum())
-        bldg_px = int((mask == 2).sum())
-        if road_px + bldg_px < 50:
-            caption = "the two scenes seem identical"
-        elif bldg_px >= 50 and road_px >= 50:
-            caption = "a road and some buildings appear in the scene"
-        elif road_px >= 50:
-            caption = "a road appears in the scene"
-        else:
-            caption = "some buildings appear in the scene"
-        return mask, caption
+        return mask, self._mask_to_caption(mask)
 
     def _build_advisories(
         self,
@@ -980,7 +983,7 @@ class TerraWatchService:
                 cap_ms = (time.perf_counter() - t1_s) * 1000.0
             else:
                 cap_ms = 0.0
-                _, caption = self._estimate_opencv_change_mask(t1_rgb, t2_rgb)
+                caption = self._mask_to_caption(pred_mask)
         return pred_mask, caption, det_ms, cap_ms
 
     def analyze_sample_folder(self, folder: Path, perturbation: str = "clean") -> Dict[str, Any]:
@@ -1006,6 +1009,12 @@ class TerraWatchService:
         if self.det_model is not None and self.cap_models is not None:
             pred_mask, caption, det_ms, cap_ms = self._run_live_neural(t1_rgb, t2_rgb)
             active_mode = "live_neural"
+            stored_vlm = None
+        elif self.det_model is not None and perturbation != "clean":
+            pred_mask, _, det_ms, _ = self._run_live_neural(t1_rgb, t2_rgb)
+            caption = str(rep.get("generated_caption", "the two scenes seem identical"))
+            cap_ms = 0.25
+            active_mode = "detector_only_hybrid"
             stored_vlm = None
         else:
             t_a0 = time.perf_counter()

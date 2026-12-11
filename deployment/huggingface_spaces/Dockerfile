@@ -61,7 +61,8 @@ RUN pip install --upgrade pip \
         "gdown>=5.1,<6" \
     && if [ "${INSTALL_TORCH_CPU}" = "true" ]; then \
          pip install --index-url https://download.pytorch.org/whl/cpu \
-             torch torchvision einops; \
+             torch torchvision \
+         && pip install einops; \
        fi
 
 # Copy application code, static UI, configs, checkpoint scripts, and bundled held-out samples
