@@ -177,10 +177,10 @@ Per the mandatory **Independent Verification** requirement, at least one team me
 
 | Field | Verification Record #1 (Teammate Fresh-Clone Sign-Off) | Verification Record #2 (Optional Secondary Platform) |
 |---|---|---|
-| **Verifier Name & GitHub Handle** | *Pending teammate sign-off (Priyanshu Agarwal `@23f2003488` / Sarthak Saini `@Sarthak-Saini265` / Sujal Raj Pradhan `@SujalPradhan`)* | *Optional (e.g., macOS Apple Silicon / Linux / Colab T4)* |
-| **Verification Date (UTC)** | `YYYY-MM-DD HH:MM UTC` | `YYYY-MM-DD HH:MM UTC` |
-| **Host OS, Python & Hardware** | *e.g., Windows 11 / Ubuntu 22.04 / macOS 15 · Python 3.11 · CPU / CUDA / MPS* | *e.g., macOS / Colab T4* |
+| **Verifier Name & GitHub Handle** | Sujal Raj Pradhan `@SujalPradhan` | *Optional (e.g., macOS Apple Silicon / Linux / Colab T4)* |
+| **Verification Date (UTC)** | First run `2026-12-10 16:07 UTC` (commit `2a76edb`); passing rerun `2026-12-11 05:48 UTC` (commit `75dfc8f`) | `YYYY-MM-DD HH:MM UTC` |
+| **Host OS, Python & Hardware** | macOS (Darwin 25.5.0) · Python 3.11.9 · Apple M4, CPU only (no PyTorch installed, replay backend) | *e.g., macOS / Colab T4* |
 | **Clean-Clone Workflow Executed** | `git clone` → `venv` → `pip install -r requirements.txt` → `python scripts/reproduce_all.py --offline-sample` → `uvicorn api.main:app` | `git clone` → `download_checkpoints.py --selected-only` → `python scripts/reproduce_all.py` |
-| **Key Results Reproduced?** | `[ ] Yes` / `[ ] Partial` — *Confirm `overall_status: pass` in `outputs/reproduction_report.json` (`D03 75.93%`, `C06 0.6126`, `Hybrid 93.94%`, `Human 62/62`)* | `[ ] Yes` / `[ ] Partial` |
-| **API & Workbench Smoke Check** | `[ ] GET /health 200` · `[ ] GET /status 200` · `[ ] POST /predict 200` · `[ ] UI loaded on :8000` | `[ ] Passed` |
-| **Deviations / Issues Encountered & Fixes** | *Record any environment quirks, missing packages, or fixes applied prior to submission (or "None — reproduced cleanly on first pass").* | *Record any notes.* |
+| **Key Results Reproduced?** | `[x] Yes` on the rerun: `overall_status: pass`, 4/4 stages PASS, 72/72 sample files SHA-256 verified, 15/15 receipt checks, pytest 28 passed + 1 skipped; headlines `D03 75.93%`, `C06 0.6126`, `Hybrid 93.94%`, `Human 62/62` | `[ ] Yes` / `[ ] Partial` |
+| **API & Workbench Smoke Check** | `[x] GET /health 200` · `[x] GET /status 200` · `[x] POST /predict 200` (multipart T1/T2) · `[x] POST /analyze 200` · `[x] UI loaded on :8000` | `[ ] Passed` |
+| **Deviations / Issues Encountered & Fixes** | First run at `2a76edb` failed: (1) 16 sample JSON hashes in `data/samples/manifest.json` were of CRLF copies, so SHA-256 failed on macOS; (2) `POST /analyze` returned 422 because `Request` was imported inside a function under `from __future__ import annotations`; (3) a test required local `.pt` weights. All three fixed in `75dfc8f` (LF rehash + `.gitattributes`, top-level import, skip without weights); rerun from a new fresh clone passed with no manual changes. Not run: full `pytest` over `tests/` (needs `pandas`, not in `requirements.txt`) and checkpoint download (Option B). | *Record any notes.* |
