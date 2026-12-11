@@ -13,8 +13,8 @@ TerraWatch ships with **five production-ready deployment packages** built around
 |---|---|---|---|---|---|---|
 | **1. Local Python** | `api/main.py`, `app/`, `scripts/download_checkpoints.py` | `8000` | Auto-detects **CUDA** (+ Triton), **Apple MPS**, **Intel XPU / OpenVINO**, **CPU**, or **Replay** | `<2 s` boot · `31 ms` (CUDA) / `~1.8 s` (CPU) / `<100 ms` (Replay) | `~0.5–3.5 GB` venv · `1–4 GB` RAM | **$0** (local workstation). Requires Python `3.10–3.12`. Full GPU/NPU access without container passthrough overhead. |
 | **2. Docker Auto-Hardware** | `Dockerfile`, `docker-compose.yml`, `.dockerignore`, `deployment/docker-entrypoint.sh` | `8000` | Multi-backend builds (`TORCH_BACKEND=cpu\|cu124\|xpu\|openvino\|replay`) + startup auto-detection | `3–5 s` boot · `35 ms` (CUDA) / `~1.9 s` (CPU) | `~1.1 GB` (CPU) / `~4.8 GB` (CUDA) / `~1.8 GB` (OpenVINO) | **$0** self-hosted. NVIDIA profile requires NVIDIA Container Toolkit; Intel profile requires Linux/WSL2 `/dev/dri` passthrough. |
-| **3. GCP Cloud Run Serverless** | `deployment/cloudrun/Dockerfile.cloudrun`, `service.yaml`, `deploy.sh`, `deploy.ps1` | `8080` (`$PORT`) | CPU (lean OpenCV + Sample-Replay default; optional `INSTALL_TORCH_CPU=true` + GCS checkpoint mount) | **`<3 s` cold start** · `<120 ms` (Replay) | `~320 MB` lean image · `2 vCPU / 2 GiB` | **Always Free tier eligible** (2M req/mo, 180k vCPU-sec, 360k GiB-sec). Scale-to-zero (`minScale: 0`) = **$0 idle**. Ephemeral `/tmp` SQLite DB; stateless scaling up to `maxScale: 2`. |
-| **4. Hugging Face Spaces** | `deployment/huggingface_spaces/README.md`, `Dockerfile`, `app.py` | `7860` (`$PORT`) | CPU Basic free tier (2 vCPU / 16 GB RAM) or paid ZeroGPU / Nvidia T4 | `~3 s` boot · `<120 ms` (Replay) / `~45 ms` (T4 GPU) | `~350 MB` lean image · non-root UID `1000` | **Free** on CPU Basic (sleeps after 48 h inactivity). Optional GPU upgrade for real-time custom uploads. Ephemeral `/tmp` audit DB. |
+| **3. GCP Cloud Run Serverless** | `deployment/cloudrun/Dockerfile.cloudrun`, `service.yaml`, `deploy.sh`, `deploy.ps1` | `8080` (`$PORT`) | **Full Live Neural (`D03` + `C06` via GCS FUSE)** or lean Sample-Replay (`INSTALL_LIVE_NEURAL=false`) | **`~1.09 s` live neural (`D03` 210 ms + `C06` 788 ms)** on `4 vCPU / 8 GiB`; `<3 s` cold start in Replay | `4 vCPU / 8 GiB` (Live Neural) or `2 vCPU / 2 GiB` (Replay) | **Always Free compute eligible** (`2M req/mo`, `180k vCPU-s`, `360k GiB-s`). Scale-to-zero (`min=0`) = **$0 idle**; hard cap (`max=1`) + ₹500 budget alert. Ephemeral `/tmp` SQLite DB. |
+| **4. Hugging Face Spaces** | `deployment/huggingface_spaces/README.md`, `Dockerfile`, `app.py` | `7860` (`$PORT`) | Docker SDK (`cpu-basic` 2 vCPU / 16 GB RAM, or ZeroGPU / T4) | `~3 s` boot · `<120 ms` (Replay) / `~45 ms` (T4 GPU) | `~350 MB` lean image · non-root UID `1000` | Requires **HF PRO** subscription for Docker Spaces (`Static Spaces` free; HF Model repos free for checkpoint mirrors). Ephemeral `/tmp` audit DB. |
 | **5. Colab / Kaggle GPU Notebook** | `notebooks/TerraWatch_M6_Live_Demo.ipynb` | `8000` (iframe / tunnel) | Free cloud **NVIDIA T4 GPU** (16 GB VRAM) + CUDA PyTorch | `~60 s` setup · `~40 ms` live inference | `~1.7 GB` checkpoints (`D03` + `C06`) | **Free** T4 quota (session timeout ~4–12 h, non-persistent disk). Ideal fallback for reviewers without a local GPU. |
 
 ---
@@ -84,38 +84,111 @@ docker run --rm terrawatch:cpu python scripts/reproduce_all.py --offline-sample
 
 ---
 
-## 3. GCP Cloud Run Serverless Package
+## 3. GCP Cloud Run Serverless Package (Verified Full Live Neural `D03` + `C06`)
 
-Designed for the **Google Cloud Run Always Free tier** (`minScale: 0`, `maxScale: 2`, `cpu: 2`, `memory: 2Gi`, `containerConcurrency: 20`, `timeoutSeconds: 60`, HTTP startup & liveness probes on `/health`).
+Designed and verified on **Google Cloud Run (`asia-south1`, Gen2)** running the full live neural pipeline (**Stage A `D03_bit_lr3e4` BIT-ResNet18** + **Stage B `C06_rscama_frozen_clip` RSCaMa** + **Stage C OpenCV Witness** + **Stage D Calibrated Mask-First Hybrid**, excluding GPU-only `Qwen3-VL-4B`) with strict anti-bill-shock guardrails (`minScale: 0`, `maxScale: 1`, `--cpu-throttling`, and a `500 INR/month` billing budget alert).
+
+**Measured Live Cloud Run Latency (`4 vCPU / 8 GiB`, warm custom PNG upload + `blur_r1.0`):**
+- Stage A (`D03_bit_lr3e4` live neural): **`209.7 ms`**
+- Stage B (`C06_rscama_frozen_clip` live neural): **`787.6 ms`**
+- End-to-End Total (including Stage C crops + Stage D verification): **`1.09 s`**
 
 ### Key Files
-- `deployment/cloudrun/Dockerfile.cloudrun` — Ultra-lean CPU image (`<3 s` cold start, non-root UID `1000`, listens on `$PORT` default `8080`, bundles `data/samples/`).
-- `deployment/cloudrun/service.yaml` — Knative Serving v1 / Cloud Run manifest with scale-to-zero annotations and optional Cloud Storage FUSE checkpoint mount (`/mnt/checkpoints`).
-- `deployment/cloudrun/deploy.sh` (Linux/macOS) and `deployment/cloudrun/deploy.ps1` (Windows PowerShell) — Parameterized Cloud Build + Cloud Run deployment scripts.
+- `deployment/cloudrun/Dockerfile.cloudrun` — Multi-mode production image (`INSTALL_LIVE_NEURAL=true` default installs pinned CPU PyTorch `2.8.0`, `transformers==4.39.3`, `BIT_CD`, `RSCaMa`, `CLIP`, pre-caches ResNet18 + CLIP ViT-B/32, and passes build-time smoke tests for both models; `INSTALL_LIVE_NEURAL=false` builds an ultra-lean `<3 s` Sample-Replay image).
+- `deployment/cloudrun/service.yaml` — Knative Serving v1 / Cloud Run manifest (`minScale: 0`, `maxScale: 1`, `4 vCPU / 8 GiB`, read-only GCS FUSE checkpoint mount at `/mnt/checkpoints`, `/health` probes).
+- `deployment/cloudrun/deploy.ps1` (Windows PowerShell) and `deployment/cloudrun/deploy.sh` (Linux / macOS / Cloud Shell) — Parameterized staging, Cloud Build, and Cloud Run deployment scripts with `-SkipBuild` / `SKIP_BUILD=true` for 20-second resume.
 
-### Deploy Commands (Run Only When Ready to Publish)
+### Step-by-Step GCP Setup (One-Time Project, GCS Weights & Budget Alert)
 
-**Linux / macOS:**
 ```bash
-PROJECT_ID="your-gcp-project-id" \
-REGION="us-central1" \
-SERVICE_NAME="terrawatch" \
-  bash deployment/cloudrun/deploy.sh
+# Set your project, region, and billing account ID
+PROJECT_ID="terrawatch-iitm-g7"
+REGION="asia-south1"
+BILLING_ID="<YOUR_GCP_BILLING_ACCOUNT_ID>"
+BUCKET="gs://${PROJECT_ID}-weights"
+
+# 1. Authenticate & create an isolated project (easy to inspect or delete after grading)
+gcloud auth login
+gcloud projects create "${PROJECT_ID}" --name="TerraWatch IITM Group 7"
+gcloud config set project "${PROJECT_ID}"
+gcloud billing projects link "${PROJECT_ID}" --billing-account="${BILLING_ID}"
+
+# 2. Enable only the minimal required APIs
+gcloud services enable \
+  run.googleapis.com \
+  cloudbuild.googleapis.com \
+  artifactregistry.googleapis.com \
+  billingbudgets.googleapis.com \
+  --project="${PROJECT_ID}"
+
+# 3. Create a hard 500 INR/month billing budget alert (emails at 50%, 90%, 100%)
+PROJECT_NUM="$(gcloud projects describe "${PROJECT_ID}" --format='value(projectNumber)')"
+gcloud billing budgets create \
+  --billing-account="${BILLING_ID}" \
+  --display-name="TerraWatch Hard Alert 500 INR" \
+  --budget-amount="500INR" \
+  --filter-projects="projects/${PROJECT_NUM}" \
+  --threshold-rule=percent=0.5 \
+  --threshold-rule=percent=0.9 \
+  --threshold-rule=percent=1.0
+
+# 4. Create private same-region GCS bucket & upload SHA-256 verified D03 + C06 weights
+#    (Download locally first if needed: python scripts/download_checkpoints.py --selected-only)
+gcloud storage buckets create "${BUCKET}" \
+  --project="${PROJECT_ID}" \
+  --location="${REGION}" \
+  --uniform-bucket-level-access \
+  --public-access-prevention
+
+gcloud storage buckets add-iam-policy-binding "${BUCKET}" \
+  --member="serviceAccount:${PROJECT_NUM}-compute@developer.gserviceaccount.com" \
+  --role="roles/storage.objectViewer" \
+  --project="${PROJECT_ID}"
+
+gcloud storage cp models/checkpoints/detector/D03_bit_lr3e4/best.pt \
+  "${BUCKET}/detector/D03_bit_lr3e4/best.pt"
+gcloud storage cp models/checkpoints/captioner/C06_rscama_frozen_clip/best.pth \
+  "${BUCKET}/captioner/C06_rscama_frozen_clip/best.pth"
 ```
 
-**Windows PowerShell:**
+### Build & Deploy Commands
+
+**Windows PowerShell (Full Live Neural `D03` + `C06`):**
 ```powershell
-.\deployment\cloudrun\deploy.ps1 `
-  -ProjectId "your-gcp-project-id" `
-  -Region "us-central1" `
-  -ServiceName "terrawatch"
+.\deployment\cloudrun\deploy.ps1 -ProjectId "terrawatch-iitm-g7" -Region "asia-south1"
 ```
 
-Pass `-InstallTorchCpu` (PowerShell) or `INSTALL_TORCH_CPU=true` (Bash) to bake CPU PyTorch into the image when mounting pretrained weights via Cloud Storage FUSE.
+**Linux / macOS / Cloud Shell (Full Live Neural `D03` + `C06`):**
+```bash
+PROJECT_ID="terrawatch-iitm-g7" REGION="asia-south1" bash deployment/cloudrun/deploy.sh
+```
+
+*(For ultra-lean Sample-Replay without GCS weights, append `-ReplayOnly` in PowerShell or `INSTALL_LIVE_NEURAL=false` in Bash.)*
+
+### Operations Playbook: Pause, Resume (20 s), and Full Teardown
+
+```bash
+# PAUSE / TURN OFF public endpoint between presentations (zero public access, $0 compute)
+gcloud run services delete terrawatch --region=asia-south1 --project=terrawatch-iitm-g7 --quiet
+```
+
+```powershell
+# RESUME / TURN BACK ON in ~20 seconds (reuses prebuilt image + GCS weights, zero rebuild)
+.\deployment\cloudrun\deploy.ps1 -ProjectId "terrawatch-iitm-g7" -Region "asia-south1" -SkipBuild
+```
+
+```bash
+# Bash equivalent for 20-second resume:
+PROJECT_ID="terrawatch-iitm-g7" REGION="asia-south1" SKIP_BUILD=true bash deployment/cloudrun/deploy.sh
+
+# FULL ZERO-COST TEARDOWN after final grading (deletes Cloud Run, Artifact Registry image & GCS bucket)
+gcloud projects delete terrawatch-iitm-g7
+```
 
 ### Cloud Run Constraints & Cost Guardrails
-- **Scale-to-zero (`--min-instances=0 --cpu-throttling`):** Incurs `$0.00` compute cost when idle; Tier 1 regions (e.g., `us-central1`) cover 2M requests/month, 180,000 vCPU-sec, and 360,000 GiB-sec under the Always Free quota.
-- **Burst cap (`--max-instances=2`):** Prevents runaway billing under traffic spikes; configure a GCP Billing Budget alert before sharing the public URL.
+- **Scale-to-zero (`--min-instances=0 --cpu-throttling`):** Incurs **$0.00** compute cost when idle; GCP Always Free covers `2M requests/month`, `180,000 vCPU-s`, and `360,000 GiB-s` (e.g., 30 demo requests ≈ `~35 s` active time = `<0.1%` of the monthly free tier).
+- **Hard cap (`--max-instances=1`):** Physically limits concurrency to a single container instance, eliminating runaway bill shock.
+- **Same-region GCS FUSE mount (`asia-south1`):** Zero egress charges for reading `D03` + `C06` at container startup; idle storage for `1.76 GiB` in GCS + Artifact Registry image is minimal (`< ₹25/month`, dropping to `₹0` after project deletion).
 - **Ephemeral filesystem:** SQLite review records live in `/tmp/terrawatch_audit.sqlite3` per container instance; export audit bundles via `GET /api/export` or connect Cloud SQL / Firestore for multi-instance persistence.
 
 ---
