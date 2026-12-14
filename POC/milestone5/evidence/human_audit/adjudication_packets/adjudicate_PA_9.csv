@@ -1,0 +1,10 @@
+claim_id,audit_id,slice,adjudicator,pair_id,stratum,caption,claim_span,object,action,location,quantity,adjudicated_label,error_category,adjudicator_notes
+62,M5T_062,061-090,PA,levir_mci/test/test_001906,road_only,the scene is the same as before,the scene is the same as before,scene,no_change,,,,,
+64,M5T_064,061-090,PA,levir_mci/test/test_000401,building_only,a house is built in the woods,a house is built in the woods,building,added,,1,,,
+68,M5T_068,061-090,PA,levir_mci/test/test_000309,mixed_both,trees are removed and a road with rows of villas built along,trees are removed,vegetation,removed,,,,,
+69,M5T_069,061-090,PA,levir_mci/test/test_001729,building_only,the two scenes seem identical,the two scenes seem identical,scene,no_change,,,,,
+72,M5T_072,061-090,PA,levir_mci/test/test_000409,building_only,the scene is the same as before,the scene is the same as before,scene,no_change,,,,,
+73,M5T_073,061-090,PA,levir_mci/test/test_000485,mixed_both,a road is built across the woods and a road is built along the road,a road is built across the woods,road,added,,1,,,
+75,M5T_075,061-090,PA,levir_mci/test/test_000745,small_change,the scene is the same as before,the scene is the same as before,scene,no_change,,,,,
+81,M5T_081,061-090,PA,levir_mci/test/test_000453,building_only,a villa appears in the woods in the corner of the scene,a villa appears in the woods in the corner of the scene,vegetation,added,"""in the corner of the scene""",,,,
+85,M5T_085,061-090,PA,levir_mci/test/test_001250,building_only,the scene is the same as before,the scene is the same as before,scene,no_change,,,,,

@@ -1,0 +1,5 @@
+claim_id,audit_id,slice,adjudicator,pair_id,stratum,caption,claim_span,object,action,location,quantity,adjudicated_label,error_category,adjudicator_notes
+96,M5T_096,091-120,SS,levir_mci/test/test_001273,building_only,the two scenes seem identical,the two scenes seem identical,scene,no_change,,,,,
+103,M5T_103,091-120,SS,levir_mci/test/test_001037,road_only,the scene is the same as before,the scene is the same as before,scene,no_change,,,,,
+104,M5T_104,091-120,SS,levir_mci/test/test_001258,building_only,the scene is the same as before,the scene is the same as before,scene,no_change,,,,,
+118,M5T_118,091-120,SS,levir_mci/test/test_000288,mixed_both,the two scenes seem identical,the two scenes seem identical,scene,no_change,,,,,

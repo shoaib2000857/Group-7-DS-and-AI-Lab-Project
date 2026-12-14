@@ -230,6 +230,54 @@ OPERATIONAL_SCOPE: Dict[str, Any] = {
     ),
 }
 
+HARDWARE_BENCHMARKS: List[Dict[str, Any]] = [
+    {
+        "tier": "NVIDIA RTX 4060 (8 GB VRAM, CUDA + Triton)",
+        "stage_a_ms": 7.64,
+        "stage_b_ms": 23.30,
+        "stage_c_ms": 6.5,
+        "end_to_end_ms": 37.5,
+        "mode": "live_neural",
+        "practical_use": "Real-time interactive triage & high-throughput municipal batch scanning (~25+ pairs/sec).",
+    },
+    {
+        "tier": "Google Colab Tesla T4 (15 GB VRAM, CUDA)",
+        "stage_a_ms": 16.93,
+        "stage_b_ms": 48.0,
+        "stage_c_ms": 14.30,
+        "end_to_end_ms": 103.0,
+        "mode": "live_neural (+ optional Qwen3-VL on 9.73% escalations @ 243.7 ms)",
+        "practical_use": "Full 4-stage cloud GPU inference including optional VLM escalation on ambiguous claims.",
+    },
+    {
+        "tier": "Apple Silicon M4 (MPS / Unified Memory)",
+        "stage_a_ms": 20.52,
+        "stage_b_ms": 180.0,
+        "stage_c_ms": 5.72,
+        "end_to_end_ms": 206.0,
+        "mode": "live_neural (PyTorch reference scan)",
+        "practical_use": "Offline laptop analyst workstation with smooth sub-second responsiveness.",
+    },
+    {
+        "tier": "GCP Cloud Run Serverless (4 vCPU / 8 GiB, CPU Live Neural)",
+        "stage_a_ms": 209.7,
+        "stage_b_ms": 787.6,
+        "stage_c_ms": 15.0,
+        "end_to_end_ms": 1089.9,
+        "mode": "live_neural (GCS FUSE weights, scale-to-zero)",
+        "practical_use": "Zero-GPU serverless web deployment (~1.1 s per custom uploaded pair; $0 when idle).",
+    },
+    {
+        "tier": "Standard Laptop CPU (Sample-Replay / No PyTorch)",
+        "stage_a_ms": 1.0,
+        "stage_b_ms": 0.3,
+        "stage_c_ms": 12.0,
+        "end_to_end_ms": 45.0,
+        "mode": "sample_replay",
+        "practical_use": "Instant offline audit review, reproducibility checks, and lightweight OpenCV triage on any PC.",
+    },
+]
+
 
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
@@ -396,6 +444,8 @@ class AuditStore:
                 "id INTEGER PRIMARY KEY AUTOINCREMENT, "
                 "ts TEXT NOT NULL, "
                 "pair_id TEXT NOT NULL, "
+                "claim_id TEXT NOT NULL DEFAULT '', "
+                "claim_text TEXT NOT NULL DEFAULT '', "
                 "reviewer TEXT NOT NULL, "
                 "model_verdict TEXT NOT NULL, "
                 "human_action TEXT NOT NULL, "
@@ -403,6 +453,11 @@ class AuditStore:
                 "mode TEXT NOT NULL DEFAULT 'sample_replay', "
                 "perturbation TEXT NOT NULL DEFAULT 'clean')"
             )
+            cols = {row[1] for row in conn.execute("PRAGMA table_info(workbench_reviews)").fetchall()}
+            if "claim_id" not in cols:
+                conn.execute("ALTER TABLE workbench_reviews ADD COLUMN claim_id TEXT NOT NULL DEFAULT ''")
+            if "claim_text" not in cols:
+                conn.execute("ALTER TABLE workbench_reviews ADD COLUMN claim_text TEXT NOT NULL DEFAULT ''")
 
     def add(
         self,
@@ -413,23 +468,40 @@ class AuditStore:
         notes: str = "",
         mode: str = "sample_replay",
         perturbation: str = "clean",
+        claim_id: str = "",
+        claim_text: str = "",
     ) -> Dict[str, Any]:
         reviewer_clean = reviewer.strip()[:120]
         if not reviewer_clean:
             raise ValueError("Reviewer name is required.")
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
         notes_clean = notes.strip()[:1000]
+        claim_id_clean = claim_id.strip()[:180]
+        claim_text_clean = claim_text.strip()[:300]
         with closing(sqlite3.connect(self.db_path)) as conn, conn:
             cur = conn.execute(
-                "INSERT INTO workbench_reviews(ts, pair_id, reviewer, model_verdict, human_action, notes, mode, perturbation) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (ts, pair_id.strip()[:160], reviewer_clean, model_verdict.strip()[:32], human_action.strip()[:64], notes_clean, mode[:48], perturbation[:48]),
+                "INSERT INTO workbench_reviews(ts, pair_id, claim_id, claim_text, reviewer, model_verdict, human_action, notes, mode, perturbation) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    ts,
+                    pair_id.strip()[:160],
+                    claim_id_clean,
+                    claim_text_clean,
+                    reviewer_clean,
+                    model_verdict.strip()[:32],
+                    human_action.strip()[:64],
+                    notes_clean,
+                    mode[:48],
+                    perturbation[:48],
+                ),
             )
             rid = cur.lastrowid
         return {
             "id": rid,
             "ts": ts,
             "pair_id": pair_id.strip(),
+            "claim_id": claim_id_clean,
+            "claim_text": claim_text_clean,
             "reviewer": reviewer_clean,
             "model_verdict": model_verdict.strip(),
             "human_action": human_action.strip(),
@@ -441,7 +513,7 @@ class AuditStore:
     def recent(self, limit: int = 50) -> List[Dict[str, Any]]:
         with closing(sqlite3.connect(self.db_path)) as conn:
             rows = conn.execute(
-                "SELECT id, ts, pair_id, reviewer, model_verdict, human_action, notes, mode, perturbation "
+                "SELECT id, ts, pair_id, claim_id, claim_text, reviewer, model_verdict, human_action, notes, mode, perturbation "
                 "FROM workbench_reviews ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
@@ -450,12 +522,14 @@ class AuditStore:
                 "id": r[0],
                 "ts": r[1],
                 "pair_id": r[2],
-                "reviewer": r[3],
-                "model_verdict": r[4],
-                "human_action": r[5],
-                "notes": r[6],
-                "mode": r[7],
-                "perturbation": r[8],
+                "claim_id": r[3],
+                "claim_text": r[4],
+                "reviewer": r[5],
+                "model_verdict": r[6],
+                "human_action": r[7],
+                "notes": r[8],
+                "mode": r[9],
+                "perturbation": r[10],
             }
             for r in rows
         ]
@@ -612,8 +686,18 @@ class TerraWatchService:
                 self.inv_vocab = {int(v): w for w, v in self.vocab.items()}
                 self.skip_toks = {self.vocab[w] for w in ("<START>", "<END>", "<NULL>") if w in self.vocab}
                 self.cap_models, self.cap_proc, km = build_rscama_components(Path(rscama_src), self.vocab, torch_dev)
+                pruned_unused = set(c_state.get("pruned_unused_keys") or [])
                 for m, k in zip(self.cap_models, ["encoder_dict", "encoder_trans_dict", "decoder_dict"]):
-                    m.load_state_dict(c_state[k], strict=True)
+                    if k == "encoder_trans_dict" and pruned_unused:
+                        incompat = m.load_state_dict(c_state[k], strict=False)
+                        unexpected = list(incompat.unexpected_keys)
+                        missing_active = [mk for mk in incompat.missing_keys if mk not in pruned_unused]
+                        if unexpected or missing_active:
+                            raise RuntimeError(
+                                f"Pruned C06 checkpoint mismatch: missing_active={missing_active}, unexpected={unexpected}"
+                            )
+                    else:
+                        m.load_state_dict(c_state[k], strict=True)
                     m.to(torch_dev).eval()
                 self.live_kernel_mode = km
                 self.loaded_models.append("C06_rscama_frozen_clip")
@@ -722,12 +806,183 @@ class TerraWatchService:
 
         return mask, self._mask_to_caption(mask)
 
+    @staticmethod
+    def _explain_claim_plain(
+        obj: Optional[str],
+        action: Optional[str],
+        quantity: Any,
+        decision: Dict[str, Any],
+        triggers: List[str],
+        mask_summary: Dict[str, Any],
+    ) -> Tuple[str, str, str]:
+        """Return (display_label, plain_explanation, expected_action) in non-technical language."""
+        outcome = str(decision.get("outcome", "defer")).lower()
+        route = str(decision.get("route_reason", ""))
+        obj_label = (obj or "feature").replace("_", " ").strip()
+        act_label = (action or "changed").replace("_", " ").strip()
+        cls_px = int(mask_summary.get("class_change_pixels", 0) or 0)
+        any_px = int(mask_summary.get("any_change_pixels", 0) or 0)
+        cls_m2 = round(cls_px * PX_AREA_M2, 1)
+        any_m2 = round(any_px * PX_AREA_M2, 1)
+
+        if outcome == "accept":
+            display_label = "Confirmed by AI"
+            if act_label == "no change" or obj_label == "scene":
+                explanation = (
+                    "Confirmed: no road or building construction was detected across the tile "
+                    f"({any_px} changed pixels)."
+                )
+            else:
+                explanation = (
+                    f"Confirmed: the change detector found clear {obj_label} change "
+                    f"({cls_px:,} px / {cls_m2:.1f} m²) supporting this statement."
+                )
+            expected = "No action required — optionally confirm in the review log."
+            return display_label, explanation, expected
+
+        if outcome == "reject":
+            display_label = "Flagged as Contradicted"
+            if act_label == "no change" or obj_label == "scene":
+                explanation = (
+                    f"Flagged as likely incorrect: the caption states no change occurred, "
+                    f"but the detector found {any_px:,} px ({any_m2:.1f} m²) of road/building change."
+                )
+            else:
+                explanation = (
+                    f"Flagged as unsupported: the caption mentions a {obj_label} change, "
+                    f"but the detector found no matching {obj_label} footprint in the satellite pair."
+                )
+            expected = "Inspect the highlighted area and Reject the AI claim or Override if the change is real."
+            return display_label, explanation, expected
+
+        # DEFER cases
+        display_label = "Needs Human Review"
+        if "T_out_of_mask_ontology" in triggers or obj_label not in {"building", "road", "scene"}:
+            explanation = (
+                f"Human review required: the system only monitors roads and buildings and cannot "
+                f"independently verify {obj_label}-related or surrounding land-cover descriptions."
+            )
+        elif "T_exact_numeric_count" in triggers or quantity is not None:
+            explanation = (
+                "Human review required: exact object counts (for example, a specific number of buildings) "
+                "cannot be guaranteed from a pixel mask alone and must be counted visually."
+            )
+        elif act_label in {"removed", "demolished"}:
+            explanation = (
+                f"Human review required: confirming {obj_label} removal/demolition requires checking "
+                "direction between the Before and After images directly."
+            )
+        elif "weak_mask" in route or any_px < SMALL_CHANGE_THRESHOLD_PX:
+            explanation = (
+                f"Human review required: the detected footprint is small or subtle ({any_px:,} px / {any_m2:.1f} m²), "
+                "so visual confirmation on the zoomed Before/After crops is recommended."
+            )
+        else:
+            explanation = (
+                "Human review required: visual evidence for this statement is inconclusive and "
+                "should be checked directly on the zoomed Before/After crops."
+            )
+        expected = "Inspect the zoomed crops, then choose Accept Claim, Reject Claim, or Request Further Review."
+        return display_label, explanation, expected
+
+    @staticmethod
+    def _build_decision_summary(
+        overall: str,
+        claims_out: List[Dict[str, Any]],
+        changed_px: int,
+    ) -> Dict[str, Any]:
+        """Build a plain-English case-level summary answering the 4 analyst decision questions."""
+        accepted = [c for c in claims_out if c["decision"]["outcome"] == "accept"]
+        deferred = [c for c in claims_out if c["decision"]["outcome"] == "defer"]
+        rejected = [c for c in claims_out if c["decision"]["outcome"] == "reject"]
+        area_m2 = round(changed_px * PX_AREA_M2, 1)
+
+        if accepted:
+            acc_parts = []
+            for c in accepted:
+                obj = (c.get("object") or "change").replace("_", " ")
+                act = (c.get("action") or "detected").replace("_", " ")
+                acc_parts.append(f"{obj} ({act})" if act != "no change" else "no road/building change")
+            what_accepted = (
+                f"Confirmed {len(accepted)} claim(s): " + ", ".join(acc_parts)
+                + (f" ({changed_px:,} px / {area_m2:.1f} m²)." if changed_px > 0 else ".")
+            )
+        else:
+            what_accepted = "No claims were automatically confirmed by the system."
+
+        uncertain_items: List[str] = []
+        for c in deferred:
+            obj = (c.get("object") or "detail").replace("_", " ")
+            uncertain_items.append(f"{obj}: {c.get('plain_explanation', 'needs human review')}")
+        for c in rejected:
+            obj = (c.get("object") or "detail").replace("_", " ")
+            uncertain_items.append(f"{obj} (contradicted): {c.get('plain_explanation', 'contradicted by mask')}")
+        what_uncertain = (
+            " ".join(uncertain_items)
+            if uncertain_items
+            else "Nothing remains uncertain — all extracted claims are backed by visual mask evidence."
+        )
+
+        if overall == "accept":
+            overall_label = "Confirmed — All Claims Verified"
+            why_overall = (
+                "Every claim in the description matched the detected change mask with high confidence, "
+                "so no mandatory human review is needed."
+            )
+            recommended = "Optional: spot-check the Before/After slider and record a Confirmation in the audit log."
+        elif overall == "reject":
+            overall_label = "Flagged — Contradiction Detected"
+            why_overall = (
+                "The overall case is flagged because at least one statement contradicts the detected "
+                "road/building change mask (for example, claiming no change when clear construction is present)."
+            )
+            recommended = "Inspect the highlighted change region and Reject the faulty claim or Override with notes."
+        else:
+            overall_label = (
+                "Partial Confirmation — Human Review Required"
+                if accepted
+                else "Needs Human Review"
+            )
+            if accepted and deferred:
+                why_overall = (
+                    f"Even though {len(accepted)} claim(s) were confirmed automatically, the overall case is marked "
+                    f"Needs Human Review (DEFER) because {len(deferred)} claim(s) fall outside automatic verification "
+                    "(such as vegetation context or exact object counts) and require human sign-off before final approval."
+                )
+            else:
+                why_overall = (
+                    "The overall case is marked Needs Human Review (DEFER) because automatic evidence alone "
+                    "cannot confirm every statement in the caption."
+                )
+            recommended = (
+                "Review each deferred claim below using the zoomed Before/After crops, then select "
+                "Accept Claim, Reject Claim, or Request Further Review with a brief comment."
+            )
+
+        return {
+            "overall_outcome": overall,
+            "overall_label": overall_label,
+            "counts": {
+                "accepted": len(accepted),
+                "deferred": len(deferred),
+                "rejected": len(rejected),
+                "total": len(claims_out),
+            },
+            "what_is_accepted": what_accepted,
+            "what_is_uncertain": what_uncertain,
+            "why_overall_deferred": why_overall,
+            "recommended_action": recommended,
+        }
+
     def _build_advisories(
         self,
         changed_px: int,
         perturbation: str,
         active_mode: str,
         claims_out: List[Dict[str, Any]],
+        t1_rgb: Optional[np.ndarray] = None,
+        t2_rgb: Optional[np.ndarray] = None,
+        pair_id: str = "",
     ) -> List[Dict[str, str]]:
         advisories: List[Dict[str, str]] = [
             {
@@ -735,9 +990,9 @@ class TerraWatchService:
                 "severity": "info",
                 "title": "0.5m Road & Building Operational Envelope",
                 "message": (
-                    "Validated for 0.5m GSD RGB road and building monitoring. "
-                    "Out-of-ontology classes (vegetation, water, bareland) and exact numeric counts "
-                    "deterministically defer for analyst verification."
+                    "Validated for 0.5m GSD near-nadir urban/suburban road and building monitoring. "
+                    "Non-structural land cover (trees, water, bareland) and exact object counts "
+                    "automatically defer to a human analyst."
                 ),
             }
         ]
@@ -747,22 +1002,86 @@ class TerraWatchService:
                 {
                     "code": "small_change_footprint",
                     "severity": "warning",
-                    "title": f"Small-Change Physical Footprint ({changed_px} px / {area_m2} m²)",
+                    "title": f"Small-Change Warning ({changed_px} px / {area_m2} m²)",
                     "message": (
-                        f"Detected footprint is below the 1.0% tile threshold ({SMALL_CHANGE_THRESHOLD_PX} px / "
-                        f"163.8 m² at 0.5m GSD). Inspect Stage C zoomed T1/T2 crops closely before final sign-off."
+                        f"Detected change is below 1.0% of the tile ({SMALL_CHANGE_THRESHOLD_PX} px / "
+                        f"163.8 m² at 0.5m GSD), where detector recall drops (48.88% F1). Zoom in on the "
+                        "Before/After image to verify minor sheds, extensions, or narrow alleys."
                     ),
                 }
             )
+        elif changed_px == 0:
+            advisories.append(
+                {
+                    "code": "small_change_zero_reminder",
+                    "severity": "info",
+                    "title": "Zero Detected Change — Small-Structure Reminder",
+                    "message": (
+                        "No major road or building construction was detected. Because very small edits "
+                        "(<164 m²) have lower sensitivity, visually scan the slider if monitoring small sheds or extensions."
+                    ),
+                }
+            )
+
+        # Live atmospheric haze / low-contrast & optical blur checks on input imagery
+        if t1_rgb is not None and t2_rgb is not None:
+            g1 = cv2.cvtColor(t1_rgb, cv2.COLOR_RGB2GRAY)
+            g2 = cv2.cvtColor(t2_rgb, cv2.COLOR_RGB2GRAY)
+            lap1 = float(cv2.Laplacian(g1, cv2.CV_64F).var())
+            lap2 = float(cv2.Laplacian(g2, cv2.CV_64F).var())
+            min_lap = min(lap1, lap2)
+            # Dark-channel proxy: elevated minimum RGB channel + reduced contrast indicates haze/cloud washout
+            dc2 = float(np.percentile(np.min(t2_rgb, axis=2), 10))
+            std2 = float(np.std(g2))
+            if perturbation == "cloud_haze_15pct" or (dc2 > 115.0 and std2 < 42.0):
+                advisories.append(
+                    {
+                        "code": "haze_or_cloud_warning",
+                        "severity": "warning",
+                        "title": "Haze / Cloud Washout Warning",
+                        "message": (
+                            "Elevated haze or reduced atmospheric contrast detected in the After image. "
+                            "Detector accuracy drops under heavy haze (62.66% mIoU at 15% cloud haze); "
+                            "verify obscured areas visually before sign-off."
+                        ),
+                    }
+                )
+            if perturbation in {"blur_r1.0", "blur_r2.0", "downscale_0.5x"} or min_lap < 65.0:
+                advisories.append(
+                    {
+                        "code": "low_sharpness_warning",
+                        "severity": "warning",
+                        "title": f"Low Image Sharpness / Blur Detected (Laplacian={min_lap:.0f})",
+                        "message": (
+                            "One or both images appear blurry or low-resolution. Fine rooflines and narrow "
+                            "roads may be missed; inspect zoomed crops carefully."
+                        ),
+                    }
+                )
+
+        if pair_id.startswith("custom"):
+            advisories.append(
+                {
+                    "code": "unfamiliar_region_caution",
+                    "severity": "warning",
+                    "title": "Custom Upload — Verify Geography & Resolution",
+                    "message": (
+                        "TerraWatch was trained on 0.5m GSD Texas urban/suburban imagery (LEVIR-MCI). "
+                        "Images from unfamiliar geographic regions, rural/coastal biomes, or non-0.5m resolution "
+                        "may show lower recall and should be confirmed visually."
+                    ),
+                }
+            )
+
         if any("T_out_of_mask_ontology" in (c.get("triggers") or []) for c in claims_out):
             advisories.append(
                 {
                     "code": "ontology_guard_triggered",
                     "severity": "warning",
-                    "title": "Out-of-Ontology Safety Deferral Active",
+                    "title": "Non-Structural Context Deferred for Human Review",
                     "message": (
-                        "One or more claims reference non-mask land-cover concepts outside the binary road/building "
-                        "ontology and were deterministically deferred."
+                        "Part of the description mentions land cover outside roads and buildings "
+                        "(e.g., woods, vegetation, water, or bareland) and was safely deferred to the analyst."
                     ),
                 }
             )
@@ -771,10 +1090,10 @@ class TerraWatchService:
                 {
                     "code": "perturbation_active",
                     "severity": "info",
-                    "title": f"Stress Perturbation Active: {perturbation}",
+                    "title": f"Stress Test Active: {perturbation}",
                     "message": (
-                        "Input imagery has been perturbed live with the Milestone 5 stress transform; "
-                        "Stage C witness and Stage D hybrid routing reflect the perturbed observation."
+                        "Input imagery has been perturbed live with a Milestone 5 stress transform; "
+                        "detection, witness metrics, and verification reflect the degraded observation."
                     ),
                 }
             )
@@ -783,10 +1102,10 @@ class TerraWatchService:
                 {
                     "code": "opencv_custom_fallback",
                     "severity": "info",
-                    "title": "Lightweight OpenCV Change-Diff + Live M5 Hybrid Verifier",
+                    "title": "Lightweight OpenCV Change-Diff + Live Hybrid Verifier",
                     "message": (
                         "Custom upload analyzed without neural checkpoints using illumination-normalized OpenCV "
-                        "change detection + live Stage C witness + live M5 Hybrid Verifier. Download D03 & C06 "
+                        "change detection + live Stage C witness + live Stage D Hybrid Verifier. Download D03 & C06 "
                         "weights via `python scripts/download_checkpoints.py --selected-only` for full neural inference."
                     ),
                 }
@@ -866,6 +1185,15 @@ class TerraWatchService:
             )
             stage_d_total += (time.perf_counter() - td_start) * 1000.0
 
+            disp_label, plain_exp, exp_action = self._explain_claim_plain(
+                contract["claim"].get("object"),
+                contract["claim"].get("action"),
+                contract["claim"].get("quantity"),
+                decision,
+                triggers,
+                mask_summary,
+            )
+
             claims_out.append(
                 {
                     "claim_id": f"{pair_id}:c{ci}",
@@ -877,6 +1205,9 @@ class TerraWatchService:
                     "bbox": padded_bbox,
                     "mask_only_decision": dec_mask,
                     "decision": decision,
+                    "display_label": disp_label,
+                    "plain_explanation": plain_exp,
+                    "expected_action": exp_action,
                     "triggers": triggers,
                     "mask_summary": mask_summary,
                     "witness": wit_enriched,
@@ -902,7 +1233,16 @@ class TerraWatchService:
         else:
             overall = "accept"
 
-        advisories = self._build_advisories(changed_px, perturbation, active_mode, claims_out)
+        advisories = self._build_advisories(
+            changed_px,
+            perturbation,
+            active_mode,
+            claims_out,
+            t1_rgb=t1_rgb,
+            t2_rgb=t2_rgb,
+            pair_id=pair_id,
+        )
+        decision_summary = self._build_decision_summary(overall, claims_out, changed_px)
 
         return {
             "pair_id": pair_id,
@@ -916,6 +1256,7 @@ class TerraWatchService:
                 else "Human review required — no claim automatically confirmed."
             ),
             "overall_outcome": overall,
+            "decision_summary": decision_summary,
             "telemetry": {
                 "device": self.hardware.get("selected_backend", "replay"),
                 "device_name": self.hardware.get("device_name", "Sample-Replay"),
@@ -1222,6 +1563,7 @@ class TerraWatchService:
             "showcase": available_showcase,
             "perturbations": PERTURBATIONS,
             "operational_scope": OPERATIONAL_SCOPE,
+            "hardware_benchmarks": HARDWARE_BENCHMARKS,
         }
 
     def get_export_bundle(self, framework_name: str) -> Dict[str, Any]:
@@ -1446,6 +1788,8 @@ def create_app(service: Optional[TerraWatchService] = None):
                     notes=str(data.get("notes", "")),
                     mode=str(data.get("mode", svc.mode)),
                     perturbation=str(data.get("perturbation", "clean")),
+                    claim_id=str(data.get("claim_id", "")),
+                    claim_text=str(data.get("claim_text", "")),
                 )
                 return JSONResponse(status_code=201, content=entry)
             except ValueError as exc:
@@ -1585,6 +1929,8 @@ def create_app(service: Optional[TerraWatchService] = None):
                     notes=str(data.get("notes", "")),
                     mode=str(data.get("mode", svc.mode)),
                     perturbation=str(data.get("perturbation", "clean")),
+                    claim_id=str(data.get("claim_id", "")),
+                    claim_text=str(data.get("claim_text", "")),
                 )
                 return JSONResponse(entry, status_code=201)
             except ValueError as exc:

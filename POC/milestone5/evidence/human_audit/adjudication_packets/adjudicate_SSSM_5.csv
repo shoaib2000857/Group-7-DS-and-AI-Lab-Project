@@ -1,0 +1,6 @@
+claim_id,audit_id,slice,adjudicator,pair_id,stratum,caption,claim_span,object,action,location,quantity,adjudicated_label,error_category,adjudicator_notes
+33,M5T_033,031-060,SSSM,levir_mci/test/test_000111,small_change,the scene is the same as before,the scene is the same as before,scene,no_change,,,,,
+46,M5T_046,031-060,SSSM,levir_mci/test/test_000485,mixed_both,a road is built across the woods and a road is built along the road,a road is built along the road,road,added,"""relational""",1,,,
+48,M5T_048,031-060,SSSM,levir_mci/test/test_001131,mixed_both,a house is built on the bareland,a house is built on the bareland,building,added,,1,,,
+50,M5T_050,031-060,SSSM,levir_mci/test/test_000840,small_change,a building is built on the bareland,a building is built on the bareland,building,added,,1,,,
+60,M5T_060,031-060,SSSM,levir_mci/test/test_001903,small_change,the two scenes seem identical,the two scenes seem identical,scene,no_change,,,,,

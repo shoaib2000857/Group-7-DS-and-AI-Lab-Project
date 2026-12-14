@@ -26,7 +26,7 @@ No API authentication headers are required for local or demo deployments. Cross-
 | `GET` | `/` | — | Serves the interactive Geospatial Workbench UI (`app/index.html`) |
 | `GET` | `/health` | — | Lightweight liveness probe for Docker, Cloud Run, and HF Spaces |
 | `GET` | `/status` | — | Detailed runtime status, hardware profile, loaded models, SHA-256 digests, uptime |
-| `GET` | `/api/meta` | — | Curated showcase pairs, supported perturbations, operational scope metadata |
+| `GET` | `/api/meta` | — | Curated showcase pairs, supported perturbations, operational scope metadata, and cross-hardware `hardware_benchmarks` |
 | `POST` | `/predict` | — | Primary inference endpoint accepting **JSON** or **`multipart/form-data`** (`t1`, `t2`) |
 | `POST` | `/analyze` | `/api/analyze` | JSON inference endpoint for showcase, random Test sampling, or base64 $T_1$/$T_2$ |
 | `GET` | `/api/reviews` | `/reviews` | Lists recent analyst audit entries from the append-only SQLite store |
@@ -258,6 +258,10 @@ curl -X POST http://127.0.0.1:8000/predict \
 |---|---|---|
 | `pair_id` | `string` | Unique identifier for the analyzed image pair |
 | `mode` | `string` | Execution path used: `live_neural`, `detector_only_hybrid`, `sample_replay`, or `opencv_fallback_custom` |
+| `decision_summary` | `object` | Plain-English case-level breakdown (`overall_label`, `what_is_accepted`, `what_is_uncertain`, `why_overall_deferred`, `recommended_action`, `counts`) |
+| `claims[].plain_explanation` | `string` | Non-technical explanation of why the AI accepted, rejected, or deferred that individual claim |
+| `claims[].expected_action` | `string` | Clear analyst action guidance for that claim |
+| `operational_advisories` | `object[]` | Automatic warnings covering small-change footprints (`<655 px` / `<164 m²`), live haze/cloud washout, low sharpness/blur, unfamiliar geographies on custom uploads, and non-structural deferrals |
 | `generated_caption` | `string` | Raw natural-language change description from Stage B (`C06` or fallback) |
 | `verified_description` | `string` | Filtered summary containing only `accept`-verdict spans (or review-required notice) |
 | `overall_outcome` | `string` | Aggregate pair verdict: `"reject"` if any claim is rejected, else `"defer"` if any claim is deferred, else `"accept"` |

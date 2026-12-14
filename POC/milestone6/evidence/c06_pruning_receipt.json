@@ -1,0 +1,46 @@
+{
+  "schema_version": "terrawatch-checkpoint-pruning-receipt-v1",
+  "created_at_utc": "2026-12-14T15:45:22.696414+00:00",
+  "precision": "fp32",
+  "source": {
+    "filename": "best.pth",
+    "bytes": 1797923010,
+    "mib": 1714.63,
+    "sha256": "c5b80d6bf6b6b0b2628c48d47df07ad77bc086ff0004bdd7160d0b0ff5545796"
+  },
+  "pruned": {
+    "filename": "best_pruned.pth",
+    "bytes": 793985755,
+    "mib": 757.2,
+    "sha256": "65e00922c8368a68c563c3066357148dec194feac4ccdbf9c6d5fc96f5234996"
+  },
+  "savings": {
+    "bytes_saved": 1003937255,
+    "mib_saved": 957.43,
+    "size_reduction_pct": 55.84,
+    "removed_tensor_count": 13,
+    "removed_param_count": 501995520,
+    "removed_tensor_mib": 957.48,
+    "retained_active_param_count": 396856463
+  },
+  "verification": {
+    "active_tensors_checked": 802,
+    "max_abs_weight_diff": 0.0,
+    "bit_identical_active_weights": true,
+    "removed_keys": [
+      "CaMalayer_list.0.0.embeddings.weight",
+      "CaMalayer_list.0.1.embeddings.weight",
+      "CaMalayer_list.1.0.embeddings.weight",
+      "CaMalayer_list.1.1.embeddings.weight",
+      "CaMalayer_list.2.0.embeddings.weight",
+      "CaMalayer_list.2.1.embeddings.weight",
+      "fuselayer_list.0.0.embeddings.weight",
+      "fuselayer_list.0.1.embeddings.weight",
+      "fuselayer_list.1.0.embeddings.weight",
+      "fuselayer_list.1.1.embeddings.weight",
+      "fuselayer_list.2.0.embeddings.weight",
+      "fuselayer_list.2.1.embeddings.weight",
+      "layerscan.embeddings.weight"
+    ]
+  }
+}

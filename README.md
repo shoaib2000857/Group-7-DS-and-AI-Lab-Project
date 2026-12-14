@@ -342,10 +342,10 @@ Group-7-DS-and-AI-Lab-Project/
 
 ## 13. Future Improvements & Known Operational Boundaries
 
-1. **Captioner Checkpoint Pruning (~56% Smaller):** Strip the `502.0M` unused inherited Mamba LM embedding parameters from `C06_rscama_frozen_clip`, shrinking disk size from `1,714.6 MiB` to `~757 MiB` with identical outputs.
-2. **Multi-Class & Multi-Region Expansion:** Jointly fine-tune Stage A/B on `SECOND-CC` (`3,241` train pairs), `S2Looking`, and `LEVIR-CD+` to extend coverage beyond Texas `0.5 m` road/building imagery.
-3. **Sharpness-Gated `D03 + A03` Ensemble & Cloud Pre-Screening:** Combine `D03`'s blur resilience (`+33.63` mIoU) with `A03`'s clean (`+0.80`) and cloud-haze (`+6.48`) advantages alongside automatic sub-pixel co-registration.
-4. **Small-Structure Tiling & Quantized VLM:** Add overlapping high-resolution tiling for `<164 m²` structures, 4-bit quantization of `Qwen3-VL-4B` for 8 GB consumer GPUs, third-party adjudication of the 18 human-audit disputes, and active learning from exported SQLite analyst overrides.
+1. **Lossless Captioner Checkpoint Pruning (Completed — 55.84% Smaller):** Implemented and verified in [`scripts/prune_captioner_checkpoint.py`](scripts/prune_captioner_checkpoint.py) (`POC/milestone6/evidence/c06_pruning_receipt.json`), stripping `501.99M` unused inherited Mamba LM embedding parameters (`13` tensors) from `C06_rscama_frozen_clip` to shrink disk size from `1,714.63 MiB` to **`757.20 MiB`** with `0.0` weight delta across all `802/802` active tensors.
+2. **Multi-Class & Multi-Region Expansion:** Jointly fine-tune Stage A/B on `SECOND-CC` (`3,241` train pairs), `S2Looking`, `WHU-CD`, and `LEVIR-CD+` to extend coverage beyond `0.5 m` Texas urban road/building imagery into vegetation, water, and diverse global geographies.
+3. **Small-Structure Tiling & Sharpness-Gated Ensemble:** Add overlapping `2×` high-resolution patch tiling (`128 × 128` windows with Focal-Tversky small-object weighting) for `<164 m²` structures, plus a sharpness-gated `D03 + A03` ensemble with upstream cloud/haze screening.
+4. **Human Adjudication Closure, External Usability & Quantized Referee:** Complete the 3 prepared blind adjudication packets (`POC/milestone5/evidence/human_audit/adjudication_packets/` via `prepare_and_close_adjudication.py close`), record external non-team usability testing ([`docs/external_user_testing_protocol.md`](docs/external_user_testing_protocol.md)), quantize `Qwen3-VL-4B` to 4-bit for 8 GB GPUs, and feed exported SQLite analyst overrides into active learning.
 
 ---
 
@@ -356,6 +356,7 @@ Group-7-DS-and-AI-Lab-Project/
 - **[Technical Documentation](docs/technical_doc.md)** — Full 10-section engineering specification
 - **[Analyst User Guide](docs/user_guide.md)** — Non-technical interactive workbench walkthrough & scenarios
 - **[REST API Reference](docs/api_doc.md)** — Complete endpoint contracts, `curl` snippets, and JSON schemas
+- **[External User Testing Protocol](docs/external_user_testing_protocol.md)** — 10-minute clean-install & 5-task unassisted analyst usability scorecard
 - **[Licensing & Citations](docs/LICENSES.md)** — MIT code license, dataset licenses, and BibTeX references
 - **[Reproducibility Guide](REPRODUCIBILITY.md)** — Clean-room workflow & Independent Fresh-Clone Verification Log
 - **[Deployment Guide](deployment/README.md)** — Local, Docker, GCP Cloud Run, HF Spaces, and Colab GPU packages
