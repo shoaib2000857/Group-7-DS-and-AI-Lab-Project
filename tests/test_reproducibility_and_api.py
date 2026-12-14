@@ -239,6 +239,7 @@ def test_api_endpoints_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     showcase = meta.get("showcase") or meta.get("showcase_pairs") or []
     assert len(showcase) >= 8
     assert len(meta.get("perturbations", [])) >= 1
+    assert len(meta.get("hardware_benchmarks", [])) >= 4
 
     # POST /analyze (showcase pair)
     r_analyze = client.post("/analyze", json={"pair_file": "test_000032.png", "perturbation": "clean"})
@@ -247,8 +248,22 @@ def test_api_endpoints_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert "test_000032" in res["pair_id"]
     assert res["generated_caption"]
     assert len(res["claims"]) >= 1
+    # Plain-English case summary & claim explanations
+    ds = res.get("decision_summary") or {}
+    for k in ("overall_label", "what_is_accepted", "what_is_uncertain", "why_overall_deferred", "recommended_action"):
+        assert ds.get(k), f"Missing decision_summary.{k}"
+    for cl in res["claims"]:
+        assert cl.get("plain_explanation")
+        assert cl.get("expected_action")
+        assert cl.get("display_label")
     for img_key in ("t1_b64", "t2_b64", "mask_b64", "overlay_b64"):
         assert res["images"][img_key].startswith("data:image/png;base64,")
+
+    # Haze perturbation triggers live haze warning advisory
+    r_haze = client.post("/analyze", json={"pair_file": "test_000032.png", "perturbation": "cloud_haze_15pct"})
+    assert r_haze.status_code == 200
+    haze_codes = {a["code"] for a in r_haze.json().get("operational_advisories", [])}
+    assert "haze_or_cloud_warning" in haze_codes
 
     # POST /predict (JSON alias)
     r_predict = client.post("/predict", json={"pair_file": "test_000789.png", "perturbation": "clean"})
@@ -257,12 +272,14 @@ def test_api_endpoints_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert "test_000789" in pred["pair_id"]
     assert len(pred["claims"]) >= 1
 
-    # POST /api/review & GET /api/reviews
+    # POST /api/review & GET /api/reviews (including per-claim claim_id + claim_text)
     review_payload = {
         "pair_id": "levir_mci/test/test_000032",
+        "claim_id": "levir_mci/test/test_000032:c1",
+        "claim_text": "some buildings appear in the woods",
         "reviewer": "SSSM",
-        "model_verdict": "accept_with_defer",
-        "human_action": "confirm_model",
+        "model_verdict": "defer",
+        "human_action": "accept_claim",
         "notes": "Automated reproducibility verification check.",
     }
     r_post_rev = client.post("/api/review", json=review_payload)
@@ -271,6 +288,25 @@ def test_api_endpoints_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert r_get_rev.status_code == 200
     reviews = r_get_rev.json()
     assert any(
-        entry.get("pair_id") == "levir_mci/test/test_000032" and entry.get("reviewer") == "SSSM"
+        entry.get("pair_id") == "levir_mci/test/test_000032"
+        and entry.get("claim_id") == "levir_mci/test/test_000032:c1"
+        and entry.get("reviewer") == "SSSM"
+        and entry.get("model_verdict") == "defer"
+        and entry.get("human_action") == "accept_claim"
         for entry in reviews
     )
+
+
+def test_c06_pruning_receipt_and_adjudication_packets():
+    pruning_receipt = REPO_ROOT / "POC" / "milestone6" / "evidence" / "c06_pruning_receipt.json"
+    assert pruning_receipt.is_file(), "Missing C06 pruning verification receipt"
+    rec = json.loads(pruning_receipt.read_text(encoding="utf-8"))
+    assert rec["savings"]["size_reduction_pct"] > 55.0
+    assert rec["verification"]["bit_identical_active_weights"] is True
+    assert rec["verification"]["max_abs_weight_diff"] == 0.0
+    assert rec["savings"]["removed_tensor_count"] == 13
+
+    pkt_dir = REPO_ROOT / "POC" / "milestone5" / "evidence" / "human_audit" / "adjudication_packets"
+    assert (pkt_dir / "adjudicate_SSSM_5.csv").is_file()
+    assert (pkt_dir / "adjudicate_PA_9.csv").is_file()
+    assert (pkt_dir / "adjudicate_SS_4.csv").is_file()

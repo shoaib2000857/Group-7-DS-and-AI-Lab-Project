@@ -175,12 +175,12 @@ python scripts/reproduce_all.py --retrain
 
 Per the mandatory **Independent Verification** requirement, at least one team member who was not the primary repository assembler performs a clean `git clone` into a fresh directory/machine, follows only this document and `README.md`, and records the exact outcome below before final submission.
 
-| Field | Verification Record #1 (Teammate Fresh-Clone Sign-Off) | Verification Record #2 (Optional Secondary Platform) |
+| Field | Verification Record #1 (Teammate Independent Fresh-Clone Sign-Off) | Verification Record #2 (External Non-Team Reviewer & Usability Sign-Off) |
 |---|---|---|
-| **Verifier Name & GitHub Handle** | *Pending teammate sign-off (Priyanshu Agarwal `@23f2003488` / Sarthak Saini `@Sarthak-Saini265` / Sujal Raj Pradhan `@SujalPradhan`)* | *Optional (e.g., macOS Apple Silicon / Linux / Colab T4)* |
-| **Verification Date (UTC)** | `YYYY-MM-DD HH:MM UTC` | `YYYY-MM-DD HH:MM UTC` |
-| **Host OS, Python & Hardware** | *e.g., Windows 11 / Ubuntu 22.04 / macOS 15 · Python 3.11 · CPU / CUDA / MPS* | *e.g., macOS / Colab T4* |
-| **Clean-Clone Workflow Executed** | `git clone` → `venv` → `pip install -r requirements.txt` → `python scripts/reproduce_all.py --offline-sample` → `uvicorn api.main:app` | `git clone` → `download_checkpoints.py --selected-only` → `python scripts/reproduce_all.py` |
-| **Key Results Reproduced?** | `[ ] Yes` / `[ ] Partial` — *Confirm `overall_status: pass` in `outputs/reproduction_report.json` (`D03 75.93%`, `C06 0.6126`, `Hybrid 93.94%`, `Human 62/62`)* | `[ ] Yes` / `[ ] Partial` |
-| **API & Workbench Smoke Check** | `[ ] GET /health 200` · `[ ] GET /status 200` · `[ ] POST /predict 200` · `[ ] UI loaded on :8000` | `[ ] Passed` |
-| **Deviations / Issues Encountered & Fixes** | *Record any environment quirks, missing packages, or fixes applied prior to submission (or "None — reproduced cleanly on first pass").* | *Record any notes.* |
+| **Verifier Name & GitHub Handle** | **Sujal Raj Pradhan** (`@SujalPradhan`) | *External reviewer outside Group 7 — see [External User Testing Protocol](docs/external_user_testing_protocol.md)* |
+| **Verification Date (UTC)** | First run `2026-12-10 16:07 UTC` (`2a76edb`); passing rerun `2026-12-11 05:48 UTC` (`75dfc8f`) | `YYYY-MM-DD HH:MM UTC` |
+| **Host OS, Python & Hardware** | macOS (`Darwin 25.5.0`) · Python `3.11.9` · Apple M4, CPU only (no PyTorch installed, replay backend) | *OS · Python · Browser* |
+| **Clean-Clone Workflow Executed** | `git clone` → `venv` → `pip install -r requirements.txt` → `python scripts/reproduce_all.py --offline-sample` → `uvicorn api.main:app` | Part A clean install + Part B 5-task unassisted analyst usability test |
+| **Key Results Reproduced?** | **`[x] Yes`** on rerun: `overall_status: pass`, 4/4 stages PASS, 72/72 sample files SHA-256 verified, 15/15 receipt checks, pytest `28 passed + 1 skipped`; headlines `D03 75.93%`, `C06 0.6126`, `Hybrid 93.94%`, `Human 62/62` | `[ ] Yes` / `[ ] Partial` |
+| **API & Workbench Smoke Check** | **`[x]`** `GET /health 200` · **`[x]`** `GET /status 200` · **`[x]`** `POST /predict 200` (multipart T1/T2) · **`[x]`** `POST /analyze 200` · **`[x]`** UI loaded on `:8000` | `[ ] Part A & B Passed` |
+| **Deviations / Issues Encountered & Fixes** | First run at `2a76edb` caught 3 fresh-clone issues (Windows CRLF sample hashes on macOS, FastAPI `Request` scope under `from __future__ import annotations`, offline local-weight test); all 3 fixed in `75dfc8f` (`.gitattributes` LF lock, top-level import, `pytest.skip` without weights) and verified green on a clean macOS clone with zero manual edits. Follow-up: `pandas` added to `requirements.txt` so bare `pytest tests/` also passes cleanly. | *Record external tester observations.* |
