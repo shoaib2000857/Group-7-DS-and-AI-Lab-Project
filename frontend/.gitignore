@@ -1,0 +1,6 @@
+﻿!src/lib/
+!src/lib/*.ts
+node_modules/
+.next/
+out/
+*.tsbuildinfo

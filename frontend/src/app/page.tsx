@@ -1,278 +1,254 @@
-"use client";
-
-import React, { useCallback, useEffect, useState } from "react";
-import { motion } from "framer-motion";
+﻿"use client";
+import { useEffect, useState, useRef } from "react";
 import {
+  CloudUpload,
+  ChevronLeft,
+  ChevronRight,
   Shuffle,
-  Upload,
+  Info,
+  ChevronDown,
   SlidersHorizontal,
-  Radar,
-  RefreshCw,
 } from "lucide-react";
-import { SpatialViewport } from "@/components/spatial-viewport";
+import { UploadDialog, RequestPair } from "@/components/upload-dialog";
 import { InspectorPanel } from "@/components/inspector-panel";
-import { UploadDialog } from "@/components/upload-dialog";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import type { AnalyzeResponse, MetaResponse, ReviewEntry } from "@/lib/types";
-
-interface ActiveRequest {
-  pair_file?: string;
-  random_sample?: boolean;
-  t1_b64?: string;
-  t2_b64?: string;
-  pair_id?: string;
-  caption?: string;
-}
-
-function outcomeDotColor(hint?: string): string {
-  if (!hint) return "bg-slate-500";
-  const h = hint.toLowerCase();
-  if (h.includes("reject") || h.includes("hallucination")) return "bg-red-400";
-  if (h.includes("defer") || h.includes("count") || h.includes("ontology")) return "bg-amber-400";
-  return "bg-emerald-400";
-}
-
-export default function WorkbenchPage() {
-  const [meta, setMeta] = useState<MetaResponse | null>(null);
-  const [data, setData] = useState<AnalyzeResponse | null>(null);
-  const [reviews, setReviews] = useState<ReviewEntry[]>([]);
-  const [selectedFile, setSelectedFile] = useState<string>("test_000032.png");
-  const [perturbation, setPerturbation] = useState<string>("clean");
-  const [lastReq, setLastReq] = useState<ActiveRequest>({ pair_file: "test_000032.png" });
-  const [loading, setLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-  const [uploadOpen, setUploadOpen] = useState<boolean>(false);
-
-  const loadReviews = useCallback(async () => {
+import { SpatialViewport } from "@/components/spatial-viewport";
+import type { AnalyzeResponse, MetaResponse } from "@/lib/types";
+const titles: Record<string, string> = {
+  "000032": "House in woodland",
+  "000789": "Road construction",
+  "000175": "Possible missed change",
+  "000381": "Villa near woodland",
+  "000389": "House count",
+  "000013": "Unchanged landscape",
+  "000050": "Small corner structure",
+  "000123": "Road and housing",
+};
+const name = (file: string) => titles[file.match(/\d{6}/)?.[0] || ""] || file;
+export default function Workspace() {
+  const [meta, set] = useState<MetaResponse>(),
+    [d, data] = useState<AnalyzeResponse>(),
+    [upload, show] = useState(false),
+    [err, error] = useState(""),
+    [focus, locate] = useState<number[] | null>(null),
+    [req, remember] = useState<RequestPair>({}),
+    [pert, change] = useState("clean");
+  const seq = useRef(0);
+  async function run(p: RequestPair, s = "clean") {
+    const id = ++seq.current;
+    remember(p);
+    change(s);
+    show(false);
+    error("");
+    data(undefined);
+    locate(null);
     try {
-      const r = await fetch("/api/reviews");
-      if (r.ok) setReviews(await r.json());
-    } catch {
-      // ignore transient errors
-    }
-  }, []);
-
-  const runAnalyze = useCallback(
-    async (req: ActiveRequest, pert: string) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const resp = await fetch("/api/analyze", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...req, perturbation: pert }),
-        });
-        const json = await resp.json();
-        if (!resp.ok) {
-          throw new Error(json.detail || json.error || "Inference request failed");
-        }
-        setData(json);
-        if (json.source_file) {
-          setSelectedFile(json.source_file);
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setLoading(false);
+      const r = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...p, perturbation: s }),
+      });
+      const json = await r.json();
+      if (!r.ok) throw Error(json.detail || json.error || "Analysis failed");
+      if (id === seq.current) {
+        data(json);
+        if (p.random_sample && json.source_file)
+          remember({ pair_file: json.source_file });
       }
-    },
-    []
-  );
-
+    } catch (e) {
+      if (id === seq.current) error(String(e));
+    }
+  }
   useEffect(() => {
-    let alive = true;
+    let active = true;
     fetch("/api/meta")
       .then((r) => r.json())
-      .then((m: MetaResponse) => {
-        if (!alive) return;
-        setMeta(m);
-        const first = m.showcase?.[0]?.file || "test_000032.png";
-        setSelectedFile(first);
-        setLastReq({ pair_file: first });
-        runAnalyze({ pair_file: first }, "clean");
+      .then((m) => {
+        if (active) {
+          set(m);
+          if (m.showcase.length) run({ pair_file: m.showcase[0].file });
+          else error("Upload a pair to begin.");
+        }
       })
-      .catch((e) => {
-        if (alive) setError(`Failed to connect to TerraWatch API: ${e.message}`);
-      });
-    loadReviews();
+      .catch(() => error("Unable to connect to TerraWatch."));
     return () => {
-      alive = false;
+      active = false;
     };
-  }, [runAnalyze, loadReviews]);
-
-  const handleSelectPreset = (file: string) => {
-    const req: ActiveRequest = { pair_file: file };
-    setSelectedFile(file);
-    setLastReq(req);
-    runAnalyze(req, perturbation);
-  };
-
-  const handleRandom = () => {
-    const req: ActiveRequest = { random_sample: true };
-    setSelectedFile("");
-    setLastReq(req);
-    runAnalyze(req, perturbation);
-  };
-
-  const handlePerturbationChange = (nextPert: string) => {
-    setPerturbation(nextPert);
-    const req =
-      lastReq.random_sample && data?.source_file
-        ? { pair_file: data.source_file }
-        : lastReq;
-    setLastReq(req);
-    runAnalyze(req, nextPert);
-  };
-
-  const handleCustomAnalyze = async (payload: {
-    t1_b64: string;
-    t2_b64: string;
-    pair_id: string;
-    caption?: string;
-  }) => {
-    setSelectedFile("");
-    setLastReq(payload);
-    await runAnalyze(payload, perturbation);
-  };
-
-  const handleSubmitReview = async (payload: {
-    reviewer: string;
-    human_action: string;
-    notes: string;
-  }) => {
-    if (!data) return;
-    await fetch("/api/review", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        pair_id: data.pair_id,
-        model_verdict: data.overall_outcome,
-        mode: data.mode,
-        perturbation: data.perturbation,
-        ...payload,
-      }),
-    });
-    await loadReviews();
-  };
-
+  }, []);
+  const list = meta?.showcase || [],
+    file = req.pair_file || "",
+    index = list.findIndex((x) => x.file === file);
+  function next(n: number) {
+    run(
+      { pair_file: list[(index + n + list.length) % list.length].file },
+      pert,
+    );
+  }
   return (
-    <div className="flex flex-1 flex-col lg:flex-row min-h-0 lg:h-[calc(100vh-52px)]">
-      {/* LEFT MISSION RAIL */}
-      <aside className="flex w-full lg:w-[272px] shrink-0 flex-col border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-[#080c11]">
-        {/* Rail Header */}
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-2.5">
-          <div className="flex items-center gap-1.5 font-mono-tabular text-[10.5px] uppercase tracking-wider text-slate-400">
-            <Radar className="h-3.5 w-3.5 text-sky-400" />
-            <span>Held-Out Test Queue</span>
-          </div>
-          <span className="font-mono-tabular text-[10px] text-slate-500">
-            {meta?.showcase?.length || 8} CASES
-          </span>
+    <div className="shell work">
+      <div className="row heading">
+        <div>
+          <small className="eyebrow">Satellite imagery</small>
+          <h1>Change analysis</h1>
         </div>
-
-        {/* Showcase List */}
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
-          {(meta?.showcase || []).map((item) => {
-            const active = selectedFile === item.file;
-            return (
-              <button
-                key={item.file}
-                type="button"
-                onClick={() => handleSelectPreset(item.file)}
-                className={cn(
-                  "relative w-full rounded-md px-2.5 py-2 text-left transition-colors cursor-pointer group",
-                  active
-                    ? "bg-white/[0.07] text-slate-100"
-                    : "text-slate-400 hover:bg-white/[0.035] hover:text-slate-200"
-                )}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="case-active-bar"
-                    className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-sky-400"
-                  />
-                )}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono-tabular text-[11.5px] font-medium truncate">
-                    {item.file.replace(".png", "")}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 shrink-0 font-mono-tabular text-[9.5px] uppercase text-slate-400">
-                    <span className={cn("h-1.5 w-1.5 rounded-full", outcomeDotColor(item.outcome_hint || item.tag))} />
-                    {item.tag}
-                  </span>
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-500 truncate group-hover:text-slate-400">
-                  {item.title}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Pinned Bottom Controls */}
-        <div className="border-t border-white/[0.08] bg-[#06090e] p-3 space-y-2.5">
-          <div className="space-y-1">
-            <label className="flex items-center gap-1.5 font-mono-tabular text-[10px] uppercase tracking-wider text-slate-400">
-              <SlidersHorizontal className="h-3 w-3 text-slate-500" />
-              <span>Stress Perturbation</span>
-            </label>
+        <button className="primary" onClick={() => show(true)}>
+          <CloudUpload />
+          Upload pair
+        </button>
+      </div>
+      <div className="row toolbar">
+        <div className="group">
+          <div className="select">
+            <strong>
+              {index >= 0
+                ? name(file)
+                : req.pair_id || file || "Select example"}
+            </strong>
+            <ChevronDown />
             <select
-              value={perturbation}
-              onChange={(e) => handlePerturbationChange(e.target.value)}
-              className="h-8 w-full rounded-md border border-white/[0.1] bg-[#0b1017] px-2 text-xs text-slate-200 focus:border-sky-400/60 focus:outline-none cursor-pointer"
+              aria-label="Choose example"
+              value={index >= 0 ? file : ""}
+              onChange={(e) => run({ pair_file: e.target.value }, pert)}
             >
-              {(meta?.perturbations || [{ id: "clean", label: "Clean (Reference)" }]).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
+              <option disabled value="">
+                Select example
+              </option>
+              {list.map((x) => (
+                <option key={x.file} value={x.file}>
+                  {name(x.file)} · {x.file}
                 </option>
               ))}
             </select>
           </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="secondary" size="sm" onClick={handleRandom} disabled={loading}>
-              <Shuffle className="h-3 w-3 text-sky-400" />
-              <span>Random</span>
-            </Button>
-            <Button variant="primary" size="sm" onClick={() => setUploadOpen(true)}>
-              <Upload className="h-3 w-3" />
-              <span>Upload Pair</span>
-            </Button>
-          </div>
-
-          {error && (
-            <div className="rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] text-red-300 flex items-center justify-between gap-2">
-              <span className="truncate">{error}</span>
-              <button
-                type="button"
-                onClick={() => runAnalyze(lastReq, perturbation)}
-                className="shrink-0 text-red-200 hover:text-white cursor-pointer"
-              >
-                <RefreshCw className="h-3 w-3" />
-              </button>
-            </div>
-          )}
+          <button
+            disabled={!list.length}
+            title="Previous example"
+            onClick={() => next(-1)}
+          >
+            <ChevronLeft />
+          </button>
+          <button
+            disabled={!list.length}
+            title="Next example"
+            onClick={() => next(1)}
+          >
+            <ChevronRight />
+          </button>
+          <button
+            title="Random example"
+            onClick={() => run({ random_sample: true }, pert)}
+          >
+            <Shuffle />
+          </button>
         </div>
-      </aside>
-
-      {/* CENTER SPATIAL VIEWPORT */}
-      <SpatialViewport data={data} loading={loading} />
-
-      {/* RIGHT TABBED ANALYSIS INSPECTOR */}
-      <InspectorPanel
-        data={data}
-        meta={meta}
-        reviews={reviews}
-        onSubmitReview={handleSubmitReview}
-      />
-
-      {/* CUSTOM UPLOAD MODAL */}
-      <UploadDialog
-        open={uploadOpen}
-        onOpenChange={setUploadOpen}
-        onAnalyzeCustom={handleCustomAnalyze}
-      />
+        <div className="group">
+          <small>
+            {(d?.mode || meta?.mode || "").replaceAll("_", " ")}{" "}
+            {file && " · " + file.replace(".png", "")}
+          </small>
+          <div className="select">
+            <SlidersHorizontal />
+            {pert === "clean"
+              ? "Original"
+              : meta?.perturbations.find((p) => p.id === pert)?.label}
+            <ChevronDown />
+            <select
+              aria-label="Image conditions"
+              value={pert}
+              disabled={!d}
+              onChange={(e) => run(req, e.target.value)}
+            >
+              {meta?.perturbations.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+      {err ? (
+        <section className="panel pad" role="alert">
+          {err}
+          <button onClick={() => (meta ? run(req, pert) : location.reload())}>
+            Retry
+          </button>
+        </section>
+      ) : !d ? (
+        <div role="status" className="loading">
+          Comparing images…
+        </div>
+      ) : (
+        <div className="gridwork">
+          <div>
+            <SpatialViewport data={d} focus={focus} />
+            <aside>
+              <Info />
+              <div>
+                Small changes, haze and unfamiliar terrain can reduce accuracy.
+                Check the original images.
+                {d.operational_advisories
+                  .filter((a) => a.severity !== "info")
+                  .map((a) => (
+                    <p key={a.code}>{a.message}</p>
+                  ))}
+              </div>
+            </aside>
+            <details className="panel pad">
+              <summary>Processing details</summary>
+              <p>
+                {d.telemetry.device_name} · {d.mode}
+              </p>
+              {["Detection", "Caption", "Image inspection", "Verification"].map(
+                (x, n) => (
+                  <p key={x}>
+                    {x} ·{" "}
+                    {[
+                      d.telemetry.stage_a_ms,
+                      d.telemetry.stage_b_ms,
+                      d.telemetry.stage_c_ms,
+                      d.telemetry.stage_d_ms,
+                    ][n]?.toFixed(2)}{" "}
+                    ms
+                  </p>
+                ),
+              )}
+              <small>
+                Model IDs · {d.telemetry.det_sha12} / {d.telemetry.cap_sha12}
+              </small>
+            </details>
+            {d.ground_truth && (
+              <details className="panel pad">
+                <summary>Compare with reference annotations</summary>
+                <div className="pair">
+                  <div>
+                    <img src={d.images.mask_b64} alt="Prediction" />
+                    Prediction
+                  </div>
+                  <div>
+                    <img src={d.ground_truth.mask_b64} alt="Reference" />
+                    Reference
+                  </div>
+                </div>
+                {d.ground_truth.reference_captions.map((c, n) => (
+                  <p key={n}>{c}</p>
+                ))}
+                <small>
+                  Binary F1 ·{" "}
+                  {(100 * d.ground_truth.metrics.binary_f1).toFixed(1)}%
+                </small>
+              </details>
+            )}
+          </div>
+          <InspectorPanel data={d} onFocus={locate} />
+        </div>
+      )}
+      {upload && (
+        <UploadDialog
+          close={() => show(false)}
+          run={run}
+          replay={!!meta?.mode.includes("replay")}
+        />
+      )}
     </div>
   );
 }
