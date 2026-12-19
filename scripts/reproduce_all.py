@@ -319,22 +319,25 @@ def verify_samples_and_receipts(samples_dir: Path) -> Dict[str, Any]:
         "90.27%",
     )
 
-    # 5. Cross-check M5 Blind Human Audit receipt (240 ratings / 120 claims)
+    # 5. Cross-check closed M5/M6 Blind Human Audit receipt (240 blind ratings + 18 independent adjudications = 120/120 gold)
     hum_path = REPO_ROOT / "POC" / "milestone5" / "evidence" / "human_audit" / "human_audit_summary.json"
     hum = json.loads(hum_path.read_text(encoding="utf-8"))
     h_hyb = hum["policies"]["hybrid"]
-    worst_case_groundedness = round(h_hyb["n_supported"] / h_hyb["n_accepted"], 4)
+    counts = hum["counts"]
     _record(
-        "m5_human_audit_consensus_groundedness",
-        h_hyb["n_supported"] == 62 and h_hyb["n_accepted_with_gold"] == 62 and abs(h_hyb["groundedness"] - 1.0) < 1e-6,
-        f"{h_hyb['n_supported']}/{h_hyb['n_accepted_with_gold']} ({h_hyb['groundedness']*100:.1f}%)",
-        "62/62 (100.0%)",
+        "m5_human_audit_closed_groundedness",
+        h_hyb["n_supported"] == 65
+        and h_hyb["n_accepted_with_gold"] == 67
+        and h_hyb["n_accepted"] == 67
+        and abs(h_hyb["groundedness"] - (65 / 67)) < 1e-4,
+        f"{h_hyb['n_supported']}/{h_hyb['n_accepted_with_gold']} ({h_hyb['groundedness']*100:.2f}%)",
+        "65/67 (97.01%)",
     )
     _record(
-        "m5_human_audit_worst_case_bound",
-        h_hyb["n_supported"] == 62 and h_hyb["n_accepted"] == 67,
-        f"{h_hyb['n_supported']}/{h_hyb['n_accepted']} ({worst_case_groundedness*100:.2f}%)",
-        "62/67 (92.54%)",
+        "m5_human_audit_full_coverage",
+        counts["gold_labels"] == 120 and counts["unresolved_excluded"] == 0,
+        f"{counts['gold_labels']}/{counts['claims_total']} gold ({counts['unresolved_excluded']} unresolved)",
+        "120/120 gold (0 unresolved)",
     )
 
     # 6. Cross-check training config SHA-256 provenance matches model_registry.json
@@ -369,8 +372,10 @@ def verify_samples_and_receipts(samples_dir: Path) -> Dict[str, Any]:
             "c06_test_bertscore_f1": round(c06["bertscore"]["f1"], 4),
             "hybrid_test_proxy_precision_pct": round(hyb["proxy_supported_precision_strict"] * 100, 2),
             "hybrid_vlm_savings_pct": eff["vlm_savings_vs_unconditional_pct"],
-            "human_audit_consensus_groundedness": f"{h_hyb['n_supported']}/{h_hyb['n_accepted_with_gold']}",
-            "human_audit_worst_case_bound": f"{h_hyb['n_supported']}/{h_hyb['n_accepted']}",
+            "human_audit_closed_groundedness": f"{h_hyb['n_supported']}/{h_hyb['n_accepted_with_gold']}",
+            "human_audit_closed_groundedness_pct": round(h_hyb["groundedness"] * 100, 2),
+            "human_audit_gold_coverage": f"{counts['gold_labels']}/{counts['claims_total']}",
+            "human_audit_unresolved": counts["unresolved_excluded"],
         },
         "checks": checks,
         "failures": failures,
@@ -432,8 +437,8 @@ def _print_summary(report: Dict[str, Any]) -> None:
             f"D03 mIoU={vm.get('d03_test_change_miou_pct')}% | "
             f"C06 BLEU-4={vm.get('c06_test_bleu4')} | "
             f"Hybrid Proxy Prec={vm.get('hybrid_test_proxy_precision_pct')}% | "
-            f"Human={vm.get('human_audit_consensus_groundedness')} "
-            f"(worst-case {vm.get('human_audit_worst_case_bound')})"
+            f"Human={vm.get('human_audit_closed_groundedness')} "
+            f"({vm.get('human_audit_closed_groundedness_pct')}%, {vm.get('human_audit_gold_coverage')} closed)"
         )
     print(f"Overall Status : {report['overall_status'].upper()}")
     print(f"Report written : {report['report_path']}")

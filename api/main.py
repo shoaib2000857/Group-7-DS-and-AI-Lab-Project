@@ -225,7 +225,7 @@ OPERATIONAL_SCOPE: Dict[str, Any] = {
     "small_change_advisory_m2": round(SMALL_CHANGE_THRESHOLD_PX * PX_AREA_M2, 2),
     "summary": (
         "Validated for 0.5m GSD overhead RGB road & building change monitoring "
-        "(LEVIR-MCI Test mIoU 75.93%, Hybrid proxy precision 93.94%, 62/62 consensus human groundedness). "
+        "(LEVIR-MCI Test mIoU 75.93%, Hybrid proxy precision 93.94%, 97.01% closed 120/120 human-audit groundedness [65/67]). "
         "Out-of-ontology classes and exact numeric counts deterministically defer to human analysts."
     ),
 }

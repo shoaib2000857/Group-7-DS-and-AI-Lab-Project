@@ -126,8 +126,8 @@ Running `python scripts/reproduce_all.py` asserts exact consistency with the ver
 | **Stage B Captioner (`C06_rscama_frozen_clip`)** | Test CIDEr-D / BERTScore-F1 / NC FA | **1.3377** / **0.9490** / **3.57%** | `captioner_test_full.json` |
 | **Stage D Calibrated Hybrid Verifier** | Test Proxy Precision / Selective Risk (185 claims) | **93.94%** / **6.06%** | `POC/milestone5/evidence/test_captioner_and_verifier/test_verification_summary.json` |
 | **Stage D Calibrated Hybrid Verifier** | VLM Call Savings / ECE | **90.27%** (`9.73%` calls) / **0.0710** | `test_verification_summary.json` |
-| **Blind Dual-Rater Human Audit (240 ratings)** | Consensus Groundedness (`n=102` agreed) | **100.0%** (`62/62`, CI `[94.2%, 100.0%]`) | `POC/milestone5/evidence/human_audit/human_audit_summary.json` |
-| **Blind Dual-Rater Human Audit (Sensitivity)** | Worst-Case Bound (all 5 disputed accepts) | **92.54%** (`62/67`) | `human_audit_summary.json` |
+| **Blind Dual-Rater Human Audit (Closed 120/120)** | Hybrid Human Groundedness (`65/67`, CI `[89.75%, 99.18%]`) | **97.01%** (`2.99%` hallucination; `5.02×` lower vs. unverified) | `POC/milestone5/evidence/human_audit/human_audit_summary.json` |
+| **Blind Dual-Rater Human Audit (Coverage)** | Gold Labels (`102` dual-rater + `18` blind adjudicator `SM`) | **120/120** (`0` unresolved) | `POC/milestone5/evidence/human_audit/adjudications.csv` |
 
 ---
 

@@ -154,7 +154,8 @@ def load_adjudication(path):
             raise AuditError(f"{where}: duplicate claim_id {cid}")
         sl = slice_of(cid)
         adj = row.get("adjudicator", "")
-        if sl and adj and adj != SLICES[sl]["adjudicator"]:
+        internal_raters = {r for s in SLICES.values() for r in s["raters"]}
+        if sl and adj and adj in internal_raters and adj != SLICES[sl]["adjudicator"]:
             raise AuditError(f"{where}: adjudicator {adj} is not assigned to slice {sl}")
         out[cid] = lab
     return out

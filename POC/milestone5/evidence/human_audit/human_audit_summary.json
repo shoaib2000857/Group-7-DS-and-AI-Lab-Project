@@ -4,6 +4,7 @@
     "rater_SRP.csv": "9eac125562cfb7086c478a497d7969c5a51e62e23e637be79df30638fb1dd0e7",
     "rater_SS.csv": "d8d16b862bc05ad0beddae94d5f612ffccfafb76a8a6af205f61b04682b4f2df",
     "rater_SSSM.csv": "ddf2577232955c5ba72540da55d1c95212df49d47d156a4135db407194209a8a",
+    "adjudications.csv": "ab8f208d732f87ee37ce051d260aa5322e65f80ede4cbbc880bc476217b1caef",
     "test_audit_master_key.csv": "a684eb56a3f7da2132f6e955838fd8924613588265f5a21c55dc98c69406d6c1"
   },
   "warnings": [],
@@ -220,30 +221,11 @@
   "counts": {
     "claims_total": 120,
     "disagreements": 18,
-    "gold_labels": 102,
+    "gold_labels": 120,
     "gold_from_agreement": 102,
-    "gold_from_adjudication": 0,
-    "unresolved_excluded": 18,
-    "unresolved_claim_ids": [
-      33,
-      46,
-      48,
-      50,
-      60,
-      62,
-      64,
-      68,
-      69,
-      72,
-      73,
-      75,
-      81,
-      85,
-      96,
-      103,
-      104,
-      118
-    ]
+    "gold_from_adjudication": 18,
+    "unresolved_excluded": 0,
+    "unresolved_claim_ids": []
   },
   "kappa_note": "kappa is 1.0 when raters agree perfectly with a single category (chance agreement 1), 0.0 if chance agreement is 1 but they disagree; flagged by kappa_degenerate",
   "packet": {
@@ -257,20 +239,20 @@
       "n_packet": 120,
       "n_accepted": 120,
       "coverage": 1.0,
-      "n_accepted_with_gold": 102,
-      "n_accepted_without_gold": 18,
-      "n_supported": 94,
-      "n_contradicted": 8,
+      "n_accepted_with_gold": 120,
+      "n_accepted_without_gold": 0,
+      "n_supported": 102,
+      "n_contradicted": 18,
       "n_unverifiable": 0,
-      "groundedness": 0.9215686274509803,
+      "groundedness": 0.85,
       "groundedness_ci95": [
-        0.8528127269148545,
-        0.9597233143395586
+        0.7753247057649005,
+        0.902961877410087
       ],
-      "hallucination_rate": 0.0784313725490196,
+      "hallucination_rate": 0.15,
       "hallucination_ci95": [
-        0.04027668566044139,
-        0.14718727308514545
+        0.09703812258991285,
+        0.2246752942350994
       ]
     },
     "mask_only": {
@@ -278,20 +260,20 @@
       "n_packet": 120,
       "n_accepted": 77,
       "coverage": 0.6416666666666667,
-      "n_accepted_with_gold": 71,
-      "n_accepted_without_gold": 6,
-      "n_supported": 71,
-      "n_contradicted": 0,
+      "n_accepted_with_gold": 77,
+      "n_accepted_without_gold": 0,
+      "n_supported": 75,
+      "n_contradicted": 2,
       "n_unverifiable": 0,
-      "groundedness": 1.0,
+      "groundedness": 0.974025974025974,
       "groundedness_ci95": [
-        0.9486720470349351,
-        1.0
+        0.9101541714611711,
+        0.9928478402564792
       ],
-      "hallucination_rate": 0.0,
+      "hallucination_rate": 0.025974025974025976,
       "hallucination_ci95": [
-        0.0,
-        0.051327952965064906
+        0.007152159743520799,
+        0.08984582853882886
       ]
     },
     "direct_vlm": {
@@ -299,20 +281,20 @@
       "n_packet": 120,
       "n_accepted": 49,
       "coverage": 0.4083333333333333,
-      "n_accepted_with_gold": 40,
-      "n_accepted_without_gold": 9,
-      "n_supported": 37,
-      "n_contradicted": 3,
+      "n_accepted_with_gold": 49,
+      "n_accepted_without_gold": 0,
+      "n_supported": 40,
+      "n_contradicted": 9,
       "n_unverifiable": 0,
-      "groundedness": 0.925,
+      "groundedness": 0.8163265306122449,
       "groundedness_ci95": [
-        0.8013576634835684,
-        0.9741639744267374
+        0.68642397281645,
+        0.9002365898610293
       ],
-      "hallucination_rate": 0.075,
+      "hallucination_rate": 0.1836734693877551,
       "hallucination_ci95": [
-        0.025836025573262464,
-        0.19864233651643165
+        0.09976341013897065,
+        0.31357602718355
       ]
     },
     "reinsp_all": {
@@ -320,20 +302,20 @@
       "n_packet": 120,
       "n_accepted": 66,
       "coverage": 0.55,
-      "n_accepted_with_gold": 54,
-      "n_accepted_without_gold": 12,
-      "n_supported": 48,
-      "n_contradicted": 6,
+      "n_accepted_with_gold": 66,
+      "n_accepted_without_gold": 0,
+      "n_supported": 50,
+      "n_contradicted": 16,
       "n_unverifiable": 0,
-      "groundedness": 0.8888888888888888,
+      "groundedness": 0.7575757575757576,
       "groundedness_ci95": [
-        0.7780529887240111,
-        0.9480697753334044
+        0.6419087130039742,
+        0.8449081511423935
       ],
-      "hallucination_rate": 0.1111111111111111,
+      "hallucination_rate": 0.24242424242424243,
       "hallucination_ci95": [
-        0.051930224666595554,
-        0.2219470112759889
+        0.15509184885760655,
+        0.3580912869960259
       ]
     },
     "hybrid": {
@@ -341,42 +323,42 @@
       "n_packet": 120,
       "n_accepted": 67,
       "coverage": 0.5583333333333333,
-      "n_accepted_with_gold": 62,
-      "n_accepted_without_gold": 5,
-      "n_supported": 62,
-      "n_contradicted": 0,
+      "n_accepted_with_gold": 67,
+      "n_accepted_without_gold": 0,
+      "n_supported": 65,
+      "n_contradicted": 2,
       "n_unverifiable": 0,
-      "groundedness": 1.0,
+      "groundedness": 0.9701492537313433,
       "groundedness_ci95": [
-        0.9416559270319074,
-        1.0
+        0.8975344435316684,
+        0.9917753052351465
       ],
-      "hallucination_rate": 0.0,
+      "hallucination_rate": 0.029850746268656716,
       "hallucination_ci95": [
-        0.0,
-        0.05834407296809256
+        0.00822469476485354,
+        0.10246555646833147
       ],
       "vlm_call_rate": 0.09166666666666666
     }
   },
   "proxy_gt_vs_gold": {
-    "n": 102,
-    "percent_agreement": 0.7058823529411765,
-    "kappa": 0.24407114624505943,
+    "n": 120,
+    "percent_agreement": 0.7083333333333334,
+    "kappa": 0.3653671804170445,
     "kappa_degenerate": false,
     "confusion_matrix": [
       [
-        65,
-        1,
+        69,
+        2,
         0
       ],
       [
-        12,
-        7,
+        14,
+        16,
         0
       ],
       [
-        17,
+        19,
         0,
         0
       ]

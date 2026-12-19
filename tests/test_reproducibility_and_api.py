@@ -143,8 +143,10 @@ def test_reproduce_all_offline_sample_end_to_end(tmp_path: Path):
     assert vm["d03_test_change_miou_pct"] == pytest.approx(75.93, abs=0.02)
     assert vm["c06_test_bleu4"] == pytest.approx(0.6126, abs=0.001)
     assert vm["hybrid_test_proxy_precision_pct"] == pytest.approx(93.94, abs=0.05)
-    assert vm["human_audit_consensus_groundedness"] == "62/62"
-    assert vm["human_audit_worst_case_bound"] == "62/67"
+    assert vm["human_audit_closed_groundedness"] == "65/67"
+    assert vm["human_audit_closed_groundedness_pct"] == pytest.approx(97.01, abs=0.02)
+    assert vm["human_audit_gold_coverage"] == "120/120"
+    assert vm["human_audit_unresolved"] == 0
 
 
 def test_zero_hardcoded_local_paths():
