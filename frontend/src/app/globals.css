@@ -1,14 +1,14 @@
 @import "tailwindcss";
 :root {
-  --ink: #162c35;
-  --muted: #506573;
-  --line: #dbe3e5;
-  --green: #006d5c;
+  --ink: #f2f7ff;
+  --muted: #a8b9cb;
+  --line: #283749;
+  --green: #63efd0;
   --font-display: "neue-haas-grotesk-display", "Segoe UI", sans-serif;
   --font-mono: "ibm-plex-mono", monospace;
 }
 body {
-  background: #f2f6f6 !important;
+  background: #060b12 !important;
   color: var(--ink) !important;
   font:
     15px/1.5 "aktiv-grotesk",
@@ -52,7 +52,7 @@ fieldset label {
   gap: 4px;
 }
 header {
-  background: #102932;
+  background: #080e17;
   color: white;
 }
 header .shell {
@@ -97,7 +97,7 @@ button,
 button:hover,
 .select:hover,
 .btn:hover {
-  background: #e5eeef;
+  background: #233344;
 }
 button:active {
   transform: scale(0.96);
@@ -177,7 +177,7 @@ h3 small {
 .select,
 .btn {
   position: relative;
-  background: white;
+  background: #111c2a;
   border: 1px solid #d2dcdf;
   padding: 10px 14px;
 }
@@ -210,7 +210,7 @@ h3 small {
 }
 .panel,
 .modal {
-  background: white;
+  background: #111c2a;
   border: 1px solid var(--line);
   border-radius: 16px;
   box-shadow:
@@ -231,16 +231,16 @@ h3 small {
 }
 .seg {
   display: flex;
-  background: #edf2f3;
+  background: #070d15;
   border-radius: 10px;
   padding: 4px;
 }
 .seg button {
   padding: 7px 12px;
-  color: #4d626d;
+  color: #b5c2d0;
 }
 .seg button[aria-pressed="true"] {
-  background: white;
+  background: #111c2a;
   box-shadow: 0 1px 4px #15293820;
   color: var(--green);
 }
@@ -315,14 +315,14 @@ h3 small {
   top: 0;
   bottom: 0;
   width: 2px;
-  background: white;
+  background: #111c2a;
   pointer-events: none;
 }
 .divider svg.lucide {
   position: absolute;
   top: 50%;
   transform: translate(-50%, -50%);
-  background: white;
+  background: #111c2a;
   border-radius: 50%;
   padding: 7px;
   width: 36px;
@@ -405,17 +405,17 @@ input[type="radio"] {
   white-space: nowrap;
 }
 .accept {
-  color: #00604c;
-  background: #dcf6ec;
+  color: #78f3ca;
+  background: #103c35;
 }
 .defer,
 .notice {
-  color: #8a4b08;
-  background: #fff1d7;
+  color: #ffd595;
+  background: #402e1c;
 }
 .reject {
-  color: #a3302b;
-  background: #ffe7e5;
+  color: #ffa49a;
+  background: #472529;
 }
 blockquote {
   font: 600 23px/1.3 var(--font-display);
@@ -423,7 +423,7 @@ blockquote {
   margin: 21px 0 8px;
 }
 p {
-  color: #475e69;
+  color: #bbc9da;
   margin: 9px 0;
   overflow-wrap: anywhere;
 }
@@ -556,7 +556,7 @@ fieldset label {
 .loading {
   text-align: center;
   padding: 20vh;
-  background: white;
+  background: #111c2a;
   border-radius: 14px;
   animation: pulse 1s alternate infinite;
 }
@@ -717,13 +717,13 @@ fieldset label {
 }
 .metric div,
 .metric i {
-  background: #edf3f3;
+  background: #253445;
   border-radius: 4px;
   height: 9px;
 }
 .metric i {
   display: block;
-  background: #118474;
+  background: #57dfca;
   animation: grow 0.5s ease-out;
   transform-origin: left;
 }
@@ -745,3 +745,43 @@ pre {
 
 .frame:focus-within {outline: 3px solid #009c80;outline-offset: 2px}
 @media(max-width:480px){.toolbar .select{min-width:0}.findings .row{flex-wrap:wrap}.toolbar .select strong{overflow-wrap:anywhere}.legend label{flex-wrap:wrap}nav a{font-size:13px}}
+
+
+/* Orbital workspace */
+:root {color-scheme:dark;background:#060b12} body {isolation:isolate}
+body::before {
+  content:"";position:absolute;inset:0 0 auto;height:410px;pointer-events:none;z-index:-1;
+  background:linear-gradient(180deg,transparent 30%,#060b12 97%),linear-gradient(90deg,#060b12 1%,#060b1294 42%,#060b122e 80%,#060b12ac),url(../../public/orbit.jpg) center 49%/cover;
+}
+header {border-bottom:1px solid #ffffff16}
+.logo svg,.eyebrow {color:var(--green)}
+.logo svg {filter:drop-shadow(0 0 9px #47dfce80)}
+nav a[aria-current]{background:linear-gradient(transparent 50%,#63efd010)}
+.heading h1 {font-size:clamp(34px,3vw,52px);letter-spacing:-.045em;line-height:1.13}
+.heading {padding:10px 0}
+.eyebrow {letter-spacing:.16em}
+.panel,.modal {background:linear-gradient(120deg,#132030,#0d1521 70%);border:1px solid #ffffff20;border-radius:18px;box-shadow:0 16px 40px #0003,inset 0 1px #ffffff08}
+.select,.btn,.toolbar button:not(.primary){background:#101b29f5;border:1px solid #354458;border-radius:10px}
+.toolbar small {color:#dae6f2;text-shadow:0 1px 4px #000}
+.primary {background:linear-gradient(110deg,#8ff6cd,#5ddde5);color:#031a21;font-weight:700;box-shadow:0 4px 24px #58e8d121;border:0;border-radius:10px}
+.primary:hover {background:#acffeb;box-shadow:0 5px 28px #58e8d141}
+.seg {border:1px solid #ffffff12;border-radius:11px}
+.seg button[aria-pressed=true] {background:#1c3a41;box-shadow:inset 0 0 0 1px #56e0cd44}
+.frame,.pair img {background:#03070c}
+.divider,.divider svg.lucide {background:#f1ffff;color:#061725}
+.stats strong,.metric strong {font-variant-numeric:tabular-nums;letter-spacing:-.04em}
+.metric i {background:linear-gradient(90deg,#3980e6,#6cf4d3)}
+.findings blockquote {border-left:2px solid var(--green);padding-left:16px;font-size:1.3rem;line-height:1.35}
+.finding:hover,.pick:hover,.btn:hover,.select:hover {background:#1a2b3f}
+.pill {box-shadow:inset 0 0 0 1px #ffffff12}
+.veil {background:#030810ad;backdrop-filter:blur(12px)}
+.modal input:not([type=radio]),textarea,option {background:#07101b;color:#eef6ff}
+:focus-visible {outline:2px solid #7ef4db;outline-offset:3px}
+@media(prefers-reduced-motion:no-preference){
+ .panel {animation:arrive .45s ease-out backwards}
+ .findings {animation-delay:.09s}
+ .primary:hover {translate:0 -1px}
+ .primary {transition:box-shadow .2s,translate .2s}
+ @keyframes arrive {from{opacity:0;transform:translateY(9px)}}
+}
+
