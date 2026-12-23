@@ -48,6 +48,8 @@ param(
 
     [switch]$PreloadVlm,
 
+    [switch]$NoZonalRedundancy,
+
     [string]$KillTimeIST = "22:30",
 
     [switch]$NoAutoKill
@@ -146,27 +148,33 @@ if ($BuildOnly) {
 
 $PreloadFlag = if ($PreloadVlm) { "true" } else { "false" }
 
-Write-Host "==> Deploying $ServiceName on NVIDIA L4 GPU (1x L4 24 GiB, non-zonal, 4 vCPU, 16 GiB, min=0, max=$MaxInstances)..." -ForegroundColor Cyan
-gcloud run deploy $ServiceName `
-    --image=$ImageUri `
-    --project=$ProjectId `
-    --region=$Region `
-    --platform=managed `
-    --allow-unauthenticated `
-    --port=8080 `
-    --gpu=1 `
-    --gpu-type=nvidia-l4 `
-    --no-gpu-zonal-redundancy `
-    --cpu=4 `
-    --memory=16Gi `
-    --concurrency=4 `
-    --timeout=300 `
-    --min-instances=0 `
-    --max-instances=$MaxInstances `
-    --execution-environment=gen2 `
-    --add-volume="name=weights,type=cloud-storage,bucket=$WeightsBucket,readonly=true" `
-    --add-volume-mount="volume=weights,mount-path=/mnt/checkpoints" `
-    --set-env-vars="TERRAWATCH_DEVICE=cuda,TERRAWATCH_MODE=auto,TERRAWATCH_CHECKPOINTS_DIR=/mnt/checkpoints,TERRAWATCH_BIT_SRC=/app/vendor/BIT_CD,TERRAWATCH_RSCAMA_SRC=/app/vendor/RSCaMa,TERRAWATCH_DB_PATH=/tmp/terrawatch_audit.sqlite3,TERRAWATCH_AUTO_DOWNLOAD=false,TERRAWATCH_ENABLE_VLM=true,TERRAWATCH_PRELOAD_VLM=$PreloadFlag,HF_HOME=/tmp/hf_cache,HF_HUB_ENABLE_HF_TRANSFER=1,OMP_NUM_THREADS=4"
+$DeployArgs = @(
+    "run", "deploy", $ServiceName,
+    "--image=$ImageUri",
+    "--project=$ProjectId",
+    "--region=$Region",
+    "--platform=managed",
+    "--allow-unauthenticated",
+    "--port=8080",
+    "--gpu=1",
+    "--gpu-type=nvidia-l4",
+    "--cpu=4",
+    "--memory=16Gi",
+    "--concurrency=4",
+    "--timeout=300",
+    "--min-instances=0",
+    "--max-instances=$MaxInstances",
+    "--execution-environment=gen2",
+    "--add-volume=name=weights,type=cloud-storage,bucket=$WeightsBucket,readonly=true",
+    "--add-volume-mount=volume=weights,mount-path=/mnt/checkpoints",
+    "--set-env-vars=TERRAWATCH_DEVICE=cuda,TERRAWATCH_MODE=auto,TERRAWATCH_CHECKPOINTS_DIR=/mnt/checkpoints,TERRAWATCH_BIT_SRC=/app/vendor/BIT_CD,TERRAWATCH_RSCAMA_SRC=/app/vendor/RSCaMa,TERRAWATCH_DB_PATH=/tmp/terrawatch_audit.sqlite3,TERRAWATCH_AUTO_DOWNLOAD=false,TERRAWATCH_ENABLE_VLM=true,TERRAWATCH_PRELOAD_VLM=$PreloadFlag,HF_HOME=/tmp/hf_cache,HF_HUB_ENABLE_HF_TRANSFER=1,OMP_NUM_THREADS=4"
+)
+if ($NoZonalRedundancy) {
+    $DeployArgs += "--no-gpu-zonal-redundancy"
+}
+
+Write-Host "==> Deploying $ServiceName on NVIDIA L4 GPU (1x L4 24 GiB, 4 vCPU, 16 GiB, min=0, max=$MaxInstances)..." -ForegroundColor Cyan
+& gcloud @DeployArgs
 if ($LASTEXITCODE -ne 0) { throw "Cloud Run GPU deployment failed." }
 
 $ServiceUrl = (gcloud run services describe $ServiceName --project=$ProjectId --region=$Region --format="value(status.url)").Trim()
