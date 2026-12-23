@@ -1,0 +1,17 @@
+# Hugging Face ZeroGPU Gradio Space requirements
+# IMPORTANT: Do NOT pin torch/torchvision here — ZeroGPU pre-installs CUDA-enabled PyTorch.
+spaces
+torchvision
+transformers>=4.57.0
+accelerate>=1.0.0
+qwen-vl-utils>=0.0.8
+huggingface_hub>=0.26.0
+hf_transfer>=0.1.8
+opencv-python-headless==4.10.0.84
+einops==0.6.1
+ftfy
+regex
+PyYAML>=6.0,<7
+Pillow>=10.0,<13
+numpy>=1.26,<2
+nltk>=3.8,<4

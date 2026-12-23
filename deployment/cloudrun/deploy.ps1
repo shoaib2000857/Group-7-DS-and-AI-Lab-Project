@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Deploys TerraWatch to Google Cloud Run (Scale-to-Zero, Anti-Bill-Shock Configuration).
 
@@ -59,15 +59,17 @@ $ImageUri = "$Region-docker.pkg.dev/$ProjectId/$ArtifactRepo/${ServiceName}:$Ima
 $LiveNeural = -not $ReplayOnly
 if (-not $WeightsBucket) { $WeightsBucket = "$ProjectId-weights" }
 
-Write-Host "==> Configuring GCP project ($ProjectId) and enabling required APIs..." -ForegroundColor Cyan
-gcloud config set project $ProjectId | Out-Null
-gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com --quiet
+# Scope project strictly to this process — never modifies global gcloud config!
+$env:CLOUDSDK_CORE_PROJECT = $ProjectId
+
+Write-Host "==> Ensuring required GCP APIs are enabled for isolated project ($ProjectId)..." -ForegroundColor Cyan
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com --project=$ProjectId --quiet
 
 if (-not $SkipBuild) {
     Write-Host "==> Ensuring Artifact Registry repository ($ArtifactRepo in $Region)..." -ForegroundColor Cyan
     $prevEA = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    gcloud artifacts repositories describe $ArtifactRepo --location=$Region *> $null
+    gcloud artifacts repositories describe $ArtifactRepo --location=$Region --project=$ProjectId *> $null
     $repoExists = ($LASTEXITCODE -eq 0)
     $ErrorActionPreference = $prevEA
 
@@ -75,6 +77,7 @@ if (-not $SkipBuild) {
         gcloud artifacts repositories create $ArtifactRepo `
             --repository-format=docker `
             --location=$Region `
+            --project=$ProjectId `
             --description="TerraWatch Cloud Run container images"
         if ($LASTEXITCODE -ne 0) { throw "Failed to create Artifact Registry repository." }
     }
@@ -121,7 +124,7 @@ images:
         Set-Content -Path $CloudBuildCfg -Value $CloudBuildYaml -Encoding UTF8
 
         Write-Host "==> Submitting Cloud Build for $ImageUri (INSTALL_LIVE_NEURAL=$BuildArg)..." -ForegroundColor Cyan
-        gcloud builds submit $StageDir --region=$Region --config=$CloudBuildCfg --timeout=1200s
+        gcloud builds submit $StageDir --project=$ProjectId --region=$Region --config=$CloudBuildCfg --timeout=1200s
         if ($LASTEXITCODE -ne 0) { throw "Cloud Build failed." }
     }
     finally {

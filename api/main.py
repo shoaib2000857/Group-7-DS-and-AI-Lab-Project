@@ -18,6 +18,7 @@ import os
 import random
 import sqlite3
 import sys
+import tempfile
 import threading
 import time
 from contextlib import closing
@@ -587,7 +588,15 @@ class TerraWatchService:
         self.skip_toks: set = set()
         self.live_kernel_mode: str = self.hardware.get("kernel_mode", "opencv_hybrid_replay")
         self.loaded_models: List[str] = []
+        self.vlm_enabled: bool = os.getenv("TERRAWATCH_ENABLE_VLM", "false").strip().lower() in {"true", "1", "yes"}
+        self.vlm_preload: bool = os.getenv("TERRAWATCH_PRELOAD_VLM", "false").strip().lower() in {"true", "1", "yes"}
+        self.vlm_repo: str = os.getenv("TERRAWATCH_VLM_REPO", "Qwen/Qwen3-VL-4B-Instruct").strip()
+        self.vlm_revision: str = os.getenv("TERRAWATCH_VLM_REVISION", "ebb281ec70b05090aa6165b016eac8ec08e71b17").strip()
+        self.vlm_referee = None
+        self.vlm_load_error: Optional[str] = None
         self._try_load_live_models()
+        if self.vlm_enabled and self.vlm_preload:
+            self._ensure_vlm_referee()
 
     def _load_registry(self) -> Tuple[Optional[Path], Dict[str, Any]]:
         for cand in [
@@ -711,6 +720,80 @@ class TerraWatchService:
 
         if self.det_model is None and self.mode != "sample_replay":
             self.mode = "sample_replay"
+
+    def _ensure_vlm_referee(self):
+        """Lazily initialize pinned Qwen3-VL-4B-Instruct referee when TERRAWATCH_ENABLE_VLM=true."""
+        if not self.vlm_enabled:
+            return None
+        if self.vlm_referee is not None:
+            return self.vlm_referee
+        if self.vlm_load_error is not None:
+            return None
+        with self.lock:
+            if self.vlm_referee is not None:
+                return self.vlm_referee
+            try:
+                import torch  # type: ignore
+                from src.inference.verification_pipeline import Qwen3VLReferee
+
+                dev = self.hardware.get("torch_device") or ("cuda" if torch.cuda.is_available() else "cpu")
+                t0 = time.perf_counter()
+                self.vlm_referee = Qwen3VLReferee(
+                    repo=self.vlm_repo,
+                    revision=self.vlm_revision,
+                    device=dev,
+                )
+                load_s = round(time.perf_counter() - t0, 2)
+                if "Qwen3-VL-4B-Instruct" not in self.loaded_models:
+                    self.loaded_models.append("Qwen3-VL-4B-Instruct")
+                print(
+                    f"[terrawatch-vlm] loaded model={self.vlm_repo} rev={self.vlm_revision[:12]} "
+                    f"device={dev} dtype={self.vlm_referee.metadata.get('dtype')} load_sec={load_s}",
+                    flush=True,
+                )
+            except Exception as exc:
+                self.vlm_load_error = str(exc)
+                print(f"[terrawatch-vlm] init skipped ({exc}); escalated claims will safely defer.", flush=True)
+                self.vlm_referee = None
+        return self.vlm_referee
+
+    def _invoke_vlm_referee(
+        self,
+        contract: Dict[str, Any],
+        t1_rgb: np.ndarray,
+        t2_rgb: np.ndarray,
+    ) -> Tuple[Optional[Dict[str, float]], float, Optional[Dict[str, Any]]]:
+        """Run live Qwen3-VL-4B-Instruct on an escalated ambiguous claim."""
+        ref = self._ensure_vlm_referee()
+        if ref is None:
+            return None, 0.0, None
+        direct_state = {
+            "claim": contract["source_span"],
+            "structured_claim": contract["claim"],
+            "temporal_order": "T1_earlier_T2_later",
+        }
+        with tempfile.TemporaryDirectory(prefix="tw_vlm_") as td:
+            p1 = str(Path(td) / "T1.png")
+            p2 = str(Path(td) / "T2.png")
+            Image.fromarray(t1_rgb).save(p1)
+            Image.fromarray(t2_rgb).save(p2)
+            with self.lock:
+                t0 = time.perf_counter()
+                raw_dir = ref.decide(direct_state, [p1, p2], mode="direct_full_image")
+                vlm_ms = (time.perf_counter() - t0) * 1000.0
+        probs = raw_dir.get("probabilities")
+        dev = self.hardware.get("torch_device") or "cuda"
+        print(
+            f"[terrawatch-vlm] escalation claim='{contract['source_span']}' model={self.vlm_repo} "
+            f"device={dev} outcome={raw_dir.get('outcome')} probs={probs} vlm_ms={vlm_ms:.1f}",
+            flush=True,
+        )
+        return probs, vlm_ms, {
+            "model": self.vlm_repo,
+            "revision": self.vlm_revision[:12],
+            "device": dev,
+            "vlm_ms": round(vlm_ms, 2),
+        }
 
     def _inspect_witness_enriched(
         self,
@@ -1143,6 +1226,8 @@ class TerraWatchService:
         first_box: Optional[List[int]] = None
         stage_c_total = 0.0
         stage_d_total = 0.0
+        vlm_total_ms = 0.0
+        vlm_live_calls = 0
 
         for ci, (c_raw, contract) in enumerate(parsed):
             tc_start = time.perf_counter()
@@ -1172,6 +1257,7 @@ class TerraWatchService:
             dec_mask = mask_only_decision(c_raw, localized, mask_summary, alarm_px=50)
 
             vlm_probs = None
+            vlm_meta = None
             if stored_vlm_probs_by_idx and ci in stored_vlm_probs_by_idx and perturbation == "clean":
                 vlm_probs = stored_vlm_probs_by_idx[ci]
 
@@ -1183,6 +1269,21 @@ class TerraWatchService:
                 forced_reasons,
                 vlm_probs=vlm_probs,
             )
+            if decision.get("vlm_triggered") and vlm_probs is None and self.vlm_enabled:
+                live_probs, call_vlm_ms, vlm_meta = self._invoke_vlm_referee(contract, t1_rgb, t2_rgb)
+                if live_probs is not None:
+                    vlm_total_ms += call_vlm_ms
+                    vlm_live_calls += 1
+                    decision = route_mask_first_hybrid(
+                        c_raw,
+                        dec_mask,
+                        mask_summary,
+                        triggers,
+                        forced_reasons,
+                        vlm_probs=live_probs,
+                    )
+                    decision["vlm_live_invoked"] = True
+                    decision["vlm_metadata"] = vlm_meta
             stage_d_total += (time.perf_counter() - td_start) * 1000.0
 
             disp_label, plain_exp, exp_action = self._explain_claim_plain(
@@ -1266,6 +1367,10 @@ class TerraWatchService:
                 "stage_b_ms": round(cap_ms, 2),
                 "stage_c_ms": round(stage_c_total, 2),
                 "stage_d_ms": round(stage_d_total, 2),
+                "vlm_ms": round(vlm_total_ms, 2),
+                "vlm_live_calls": vlm_live_calls,
+                "vlm_enabled": self.vlm_enabled,
+                "vlm_model": self.vlm_repo if self.vlm_enabled else None,
                 "det_ms": round(det_ms, 2),
                 "cap_ms": round(cap_ms, 2),
                 "hyb_ms": round(hyb_ms, 2),
@@ -1523,6 +1628,11 @@ class TerraWatchService:
             "framework": framework_name,
             "hardware": self.hardware,
             "loaded_models": self.loaded_models,
+            "vlm_enabled": self.vlm_enabled,
+            "vlm_loaded": self.vlm_referee is not None,
+            "vlm_model": self.vlm_repo if self.vlm_enabled else None,
+            "vlm_metadata": getattr(self.vlm_referee, "metadata", None),
+            "vlm_load_error": self.vlm_load_error,
             "checkpoint_shas": self.checkpoint_shas,
             "checkpoints_present": self.runtime.get("checkpoints_present", {}),
             "sample_count": len(self.sample_list),

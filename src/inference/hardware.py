@@ -442,8 +442,11 @@ def select_runtime_mode(
     cap_ckpt = _find_checkpoint(
         ckpt_root,
         [
+            "captioner/C06_rscama_frozen_clip/best_pruned.pth",
             "captioner/C06_rscama_frozen_clip/best.pth",
+            "C06_rscama_frozen_clip/best_pruned.pth",
             "C06_rscama_frozen_clip/best.pth",
+            "c06_rscama_frozen_clip_pruned.pth",
             "c06_rscama_frozen_clip.pth",
             "captioner_best.pth",
         ],

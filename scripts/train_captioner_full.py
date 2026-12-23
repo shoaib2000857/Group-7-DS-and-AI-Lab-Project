@@ -346,6 +346,14 @@ def install_rscama_patches(device: str) -> str:
         mm.is_fast_path_available = False
     if not hasattr(mm, "logger"):
         mm.logger = logging.getLogger("transformers.models.mamba.modeling_mamba")
+    if not hasattr(mm, "MambaCache"):
+        try:
+            from transformers.cache_utils import MambaCache as _MambaCache
+            mm.MambaCache = _MambaCache
+        except Exception:
+            class _MambaCacheShim:
+                pass
+            mm.MambaCache = _MambaCacheShim
     for name in ("causal_conv1d_update", "selective_state_update", "mamba_inner_fn"):
         if not hasattr(mm, name) or getattr(mm, name) is None:
             setattr(mm, name, None)
