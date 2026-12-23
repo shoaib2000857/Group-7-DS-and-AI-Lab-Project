@@ -29,6 +29,7 @@ from PIL import Image
 
 os.environ.setdefault("HF_HUB_ENABLE_HF_TRANSFER", "1")
 os.environ.setdefault("HF_HOME", "/tmp/hf_cache")
+os.environ.setdefault("USE_HUB_KERNELS", "0")
 
 try:
     import spaces  # type: ignore

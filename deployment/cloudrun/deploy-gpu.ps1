@@ -167,7 +167,7 @@ $DeployArgs = @(
     "--execution-environment=gen2",
     "--add-volume=name=weights,type=cloud-storage,bucket=$WeightsBucket,readonly=true",
     "--add-volume-mount=volume=weights,mount-path=/mnt/checkpoints",
-    "--set-env-vars=TERRAWATCH_DEVICE=cuda,TERRAWATCH_MODE=auto,TERRAWATCH_CHECKPOINTS_DIR=/mnt/checkpoints,TERRAWATCH_BIT_SRC=/app/vendor/BIT_CD,TERRAWATCH_RSCAMA_SRC=/app/vendor/RSCaMa,TERRAWATCH_DB_PATH=/tmp/terrawatch_audit.sqlite3,TERRAWATCH_AUTO_DOWNLOAD=false,TERRAWATCH_ENABLE_VLM=true,TERRAWATCH_PRELOAD_VLM=$PreloadFlag,HF_HOME=/tmp/hf_cache,HF_HUB_ENABLE_HF_TRANSFER=1,OMP_NUM_THREADS=4"
+    "--set-env-vars=TERRAWATCH_DEVICE=cuda,TERRAWATCH_MODE=auto,TERRAWATCH_CHECKPOINTS_DIR=/mnt/checkpoints,TERRAWATCH_BIT_SRC=/app/vendor/BIT_CD,TERRAWATCH_RSCAMA_SRC=/app/vendor/RSCaMa,TERRAWATCH_DB_PATH=/tmp/terrawatch_audit.sqlite3,TERRAWATCH_AUTO_DOWNLOAD=false,TERRAWATCH_ENABLE_VLM=true,TERRAWATCH_PRELOAD_VLM=$PreloadFlag,HF_HOME=/tmp/hf_cache,HF_HUB_ENABLE_HF_TRANSFER=1,USE_HUB_KERNELS=0,OMP_NUM_THREADS=4"
 )
 if ($NoZonalRedundancy) {
     $DeployArgs += "--no-gpu-zonal-redundancy"

@@ -27,6 +27,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TORCH_HOME=/home/terrawatch/.cache/torch \
     HF_HOME=/tmp/hf_cache \
     HF_HUB_ENABLE_HF_TRANSFER=1 \
+    USE_HUB_KERNELS=0 \
     PORT=8080 \
     TERRAWATCH_PORT=8080 \
     TERRAWATCH_DEVICE=cuda \
